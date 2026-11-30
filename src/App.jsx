@@ -7,6 +7,8 @@ import POManagement from './pages/POManagement';
 import Settings from './pages/Settings';
 import TertarikPO from './pages/TertarikPO';
 import Dashboard from './pages/Dashboard';
+import MatchingDetection from './pages/MatchingDetection';
+import POTerkirim from './pages/POTerkirim';
 
 const appTheme = createTheme({
     palette: {
@@ -103,13 +105,17 @@ function App() {
                 return <Dashboard />;
             default:
                 return <Dashboard />;
+            case 'matching':
+                return <MatchingDetection />;
+            case 'po-terkirim':
+                return <POTerkirim />;
         }
     };
 
     return (
         <ThemeProvider theme={appTheme}>
             <CssBaseline />
-            <Layout currentPage={currentPage} onNavigate={setCurrentPage}>
+                <Layout currentPage={currentPage} onNavigate={setCurrentPage}>
                 {renderPage()}
             </Layout>
         </ThemeProvider>

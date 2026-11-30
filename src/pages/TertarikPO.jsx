@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+﻿import React, { useState, useEffect, useMemo } from 'react';
 import {
     Box, Typography, Button, TextField, Paper, IconButton, Checkbox,
     Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
@@ -8,9 +8,9 @@ import {
 } from '@mui/material';
 import {
     Download, Eye, X, Info, ChevronLeft, ChevronRight,
-    Filter, RotateCcw, ChevronDown, ChevronUp,
+    ChevronDown, ChevronUp,
     Users, TrendingUp, Check, Columns3, Search as SearchIcon,
-    Calendar, Store, Building2, ShoppingCart, Edit, Save, AlertTriangle
+    ShoppingCart, Clock, Edit, Save, RotateCcw
 } from 'lucide-react';
 import { ref, onValue, update } from 'firebase/database';
 import { db } from '../firebase';
@@ -32,7 +32,6 @@ const EMPTY_FILTER = {
     tanggalDari: '', tanggalSampai: '', statusPO: ''
 };
 
-// ===== EDIT FIELD GROUPS =====
 const EDIT_SURVEI_FIELDS = [
     { key: 'namaSekolah', label: 'Nama Sekolah', type: 'text', required: true },
     { key: 'kantinName', label: 'Nama Kantin', type: 'text' },
@@ -65,10 +64,7 @@ const PillButton = ({ label, badge, onClick, color = 'default', endIcon: EndIcon
     };
     const c = colorMap[color];
     return (
-        <Button
-            onClick={onClick}
-            variant="outlined"
-            size="small"
+        <Button onClick={onClick} variant="outlined" size="small"
             startIcon={
                 <Box component="svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={c.color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
@@ -150,7 +146,6 @@ export default function TertarikPO() {
     const [filterDraft, setFilterDraft] = useState({ ...EMPTY_FILTER });
     const [activeFilter, setActiveFilter] = useState({ ...EMPTY_FILTER });
 
-    // ===== EDIT STATE =====
     const [editDialogOpen, setEditDialogOpen] = useState(false);
     const [editLoading, setEditLoading] = useState(false);
     const [editFormData, setEditFormData] = useState({});
@@ -232,16 +227,26 @@ export default function TertarikPO() {
     }, [poData]);
 
     const mergedData = useMemo(() => {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+
         return surveiData
             .filter(s => isTertarik(s.tertarik))
             .map(s => {
                 const key = makeMatchKey(s.namaSekolah, s.kantinName);
                 const relatedPOs = poMap[key] || [];
                 const batch1 = relatedPOs[0] || {};
+
                 const jumlahItemBranding = countItemBranding(s);
                 const tglPODatangBatch1 = batch1.tanggalPODatang || '';
+
+                const tglDatangParsed = parseTanggal(tglPODatangBatch1);
+                const isPODatang = tglDatangParsed && tglDatangParsed < today;
+                const isOutstanding = batch1.nomorPO && (!tglDatangParsed || tglDatangParsed >= today);
+
                 const endTglPODatangBatch1 = tglPODatangBatch1 ? tambahHari(tglPODatangBatch1, 30) : '';
                 const sisaHariBatch1 = tglPODatangBatch1 ? hitungSisaHari(endTglPODatangBatch1) : '-';
+
                 const totalUHT = Number(batch1.totalUHT) || 0;
                 const totalBotolCair = Number(batch1.totalBotolCair) || 0;
                 const totalYogurt = Number(batch1.totalYogurt) || 0;
@@ -250,6 +255,7 @@ export default function TertarikPO() {
                 const kartonBotolCair = hitungKarton(totalBotolCair, 24);
                 const kartonYogurt = hitungKarton(totalYogurt, 24);
                 const totalKarton = kartonUHT + kartonBotolCair + kartonYogurt;
+
                 return {
                     ...s,
                     _poId: batch1.id || null,
@@ -261,6 +267,8 @@ export default function TertarikPO() {
                     kartonUHT, kartonBotolCair, kartonYogurt, totalKarton,
                     hasPO: relatedPOs.length > 0,
                     poCount: relatedPOs.length,
+                    isPODatang,
+                    isOutstanding,
                 };
             });
     }, [surveiData, poMap]);
@@ -279,7 +287,8 @@ export default function TertarikPO() {
             if (f.tahun && String(d.tahun) !== String(f.tahun)) return false;
             if (f.statusPO === 'ada' && !d.hasPO) return false;
             if (f.statusPO === 'belum' && d.hasPO) return false;
-            if (f.statusPO === 'datang' && !d.tglPODatangBatch1) return false;
+            if (f.statusPO === 'datang' && !d.isPODatang) return false;
+            if (f.statusPO === 'outstanding' && !d.isOutstanding) return false;
             if (f.tanggalDari) { const dari = parseTanggal(f.tanggalDari); const tgl = parseTanggal(d.tanggal); if (!tgl || !dari || tgl < dari) return false; }
             if (f.tanggalSampai) { const sampai = parseTanggal(f.tanggalSampai); const tgl = parseTanggal(d.tanggal); if (!tgl || !sampai || tgl > sampai) return false; }
             return true;
@@ -292,17 +301,16 @@ export default function TertarikPO() {
     const stats = useMemo(() => {
         const totalTertarik = filteredData.length;
         const sudahPO = filteredData.filter(d => d.hasPO).length;
-        const sudahDatang = filteredData.filter(d => d.tglPODatangBatch1).length;
+        const sudahDatang = filteredData.filter(d => d.isPODatang).length;
+        const outstandingPO = filteredData.filter(d => d.isOutstanding).length;
         const totalKartonAll = filteredData.reduce((sum, d) => sum + (d.totalKarton || 0), 0);
-        return { totalTertarik, sudahPO, sudahDatang, totalKartonAll };
+        return { totalTertarik, sudahPO, sudahDatang, outstandingPO, totalKartonAll };
     }, [filteredData]);
 
-    // ===== EDIT HANDLERS =====
     const openEditDialog = (row) => {
         setSelectedRow(row);
         setEditOriginalIds({ surveiId: row.id, poId: row._poId || '' });
         setEditFormData({
-            // Survei fields
             namaSekolah: row.namaSekolah || '',
             kantinName: row.kantinName || '',
             area: row.area || '',
@@ -315,7 +323,6 @@ export default function TertarikPO() {
             bisaBanner: row.bisaBanner || '',
             bisaTaplak: row.bisaTaplak || '',
             bisaFloorMat: row.bisaFloorMat || '',
-            // PO fields
             estimasiPengiriman: row.estimasiPengiriman || '',
             tanggalPODatang: row.tanggalPODatang || '',
             tglFakturTerbit: row.tglFakturTerbit || '',
@@ -481,7 +488,6 @@ export default function TertarikPO() {
 
     const fieldStyle = { '& .MuiInputBase-root': { fontSize: '0.82rem', borderRadius: 999, bgcolor: 'background.paper' } };
 
-    // Render edit field
     const renderEditField = (field) => {
         const isSelected = editSelectedFields[field.key];
         const value = editFormData[field.key];
@@ -557,16 +563,15 @@ export default function TertarikPO() {
                     </Button>
                 </Box>
 
-                {/* FILTER BUTTON - HANYA TOMBOL FILTER */}
-<Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mb: 1.5, alignItems: 'center' }}>
-    <PillButton
-        label="Filter"
-        badge={activeFilterCount}
-        color="primary"
-        onClick={() => setFilterOpen(!filterOpen)}
-        endIcon={filterOpen ? ChevronUp : ChevronDown}
-    />
-</Box>
+                <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mb: 1.5, alignItems: 'center' }}>
+                    <PillButton
+                        label="Filter"
+                        badge={activeFilterCount}
+                        color="primary"
+                        onClick={() => setFilterOpen(!filterOpen)}
+                        endIcon={filterOpen ? ChevronUp : ChevronDown}
+                    />
+                </Box>
 
                 {activeFilterCount > 0 && (
                     <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap', mb: 1.5 }}>
@@ -593,7 +598,13 @@ export default function TertarikPO() {
                                 <FormControl fullWidth size="small"><Select value={filterDraft.grade} onChange={(e) => handleFilterChange('grade', e.target.value)} displayEmpty sx={{ fontSize: '0.82rem', borderRadius: 999 }}><MenuItem value="" disabled>Grade</MenuItem><MenuItem value="A">Grade A</MenuItem><MenuItem value="B">Grade B</MenuItem><MenuItem value="C">Grade C</MenuItem></Select></FormControl>
                             </Grid>
                             <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                                <FormControl fullWidth size="small"><Select value={filterDraft.statusPO} onChange={(e) => handleFilterChange('statusPO', e.target.value)} displayEmpty sx={{ fontSize: '0.82rem', borderRadius: 999 }}><MenuItem value="" disabled>Status PO</MenuItem><MenuItem value="ada">Sudah Ada PO</MenuItem><MenuItem value="belum">Belum Ada PO</MenuItem><MenuItem value="datang">PO Sudah Datang</MenuItem></Select></FormControl>
+                                <FormControl fullWidth size="small"><Select value={filterDraft.statusPO} onChange={(e) => handleFilterChange('statusPO', e.target.value)} displayEmpty sx={{ fontSize: '0.82rem', borderRadius: 999 }}>
+                                    <MenuItem value="" disabled>Status PO</MenuItem>
+                                    <MenuItem value="ada">Sudah Ada PO</MenuItem>
+                                    <MenuItem value="belum">Belum Ada PO</MenuItem>
+                                    <MenuItem value="datang">PO Datang (&lt; Today)</MenuItem>
+                                    <MenuItem value="outstanding">Outstanding (&gt;= Today)</MenuItem>
+                                </Select></FormControl>
                             </Grid>
                             <Grid size={{ xs: 12, sm: 6, md: 3 }}><TextField fullWidth size="small" type="date" value={filterDraft.tanggalDari} onChange={(e) => handleFilterChange('tanggalDari', e.target.value)} slotProps={{ inputLabel: { shrink: true } }} sx={fieldStyle} /></Grid>
                             <Grid size={{ xs: 12, sm: 6, md: 3 }}><TextField fullWidth size="small" type="date" value={filterDraft.tanggalSampai} onChange={(e) => handleFilterChange('tanggalSampai', e.target.value)} slotProps={{ inputLabel: { shrink: true } }} sx={fieldStyle} /></Grid>
@@ -606,20 +617,21 @@ export default function TertarikPO() {
             <Grid container spacing={2} sx={{ mb: 2.5 }}>
                 {[
                     { label: 'Kantin Tertarik', value: stats.totalTertarik, color: '#3b82f6', icon: Users },
-                    { label: 'Sudah Ada PO', value: stats.sudahPO, color: '#10b981', icon: ShoppingCart },
-                    { label: 'PO Sudah Datang', value: stats.sudahDatang, color: '#8b5cf6', icon: Check },
-                    { label: 'Total Karton', value: stats.totalKartonAll.toLocaleString('en-US'), color: '#f59e0b', icon: TrendingUp },
+                    { label: 'Sudah Ada PO', value: stats.sudahPO, color: '#8b5cf6', icon: ShoppingCart },
+                    { label: 'PO Datang', value: stats.sudahDatang, color: '#10b981', icon: Check },
+                    { label: 'Outstanding PO', value: stats.outstandingPO, color: '#f59e0b', icon: Clock },
+                    { label: 'Total Karton', value: stats.totalKartonAll.toLocaleString('en-US'), color: '#f97316', icon: TrendingUp },
                 ].map((card) => {
                     const Icon = card.icon;
                     return (
-                        <Grid size={{ xs: 6, sm: 6, md: 3 }} key={card.label}>
+                        <Grid size={{ xs: 6, sm: 6, md: 2.4 }} key={card.label}>
                             <Paper sx={{ p: 2, position: 'relative', overflow: 'hidden', width: '100%', height: '100%', border: '1px solid #e5e7eb', borderRadius: 2 }}>
                                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                     <Box sx={{ minWidth: 0, flex: 1 }}>
                                         <Typography sx={{ fontSize: '0.72rem', fontWeight: 500, color: '#6b7280', mb: 0.5 }}>{card.label}</Typography>
-                                        <Typography sx={{ fontSize: '1.75rem', fontWeight: 700, color: card.color, lineHeight: 1, letterSpacing: '-0.02em' }}>{card.value}</Typography>
+                                        <Typography sx={{ fontSize: '1.5rem', fontWeight: 700, color: card.color, lineHeight: 1, letterSpacing: '-0.02em' }}>{card.value}</Typography>
                                     </Box>
-                                    <Box sx={{ width: 44, height: 44, borderRadius: 2, flexShrink: 0, background: `${card.color}10`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon size={22} color={card.color} strokeWidth={2} /></Box>
+                                    <Box sx={{ width: 40, height: 40, borderRadius: 2, flexShrink: 0, background: `${card.color}10`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon size={20} color={card.color} strokeWidth={2} /></Box>
                                 </Box>
                             </Paper>
                         </Grid>
@@ -670,7 +682,6 @@ export default function TertarikPO() {
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}><Info size={13} /> Kolom: {visibleKeys.length}/{TERTARIK_PO_COLUMNS.length} | Filter aktif: {activeFilterCount}</Typography>
             </Box>
 
-            {/* ===== EDIT DIALOG WITH COLUMN SELECTION ===== */}
             <Dialog open={editDialogOpen} onClose={() => !editLoading && setEditDialogOpen(false)} maxWidth="md" fullWidth>
                 <DialogTitle sx={{ bgcolor: '#f59e0b', color: 'white', fontWeight: 700, display: 'flex', justifyContent: 'space-between', alignItems: 'center', py: 1.5 }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -721,7 +732,6 @@ export default function TertarikPO() {
                 </DialogActions>
             </Dialog>
 
-            {/* Column Toggle Popover */}
             <Popover open={columnOpen} anchorEl={columnAnchor} onClose={closeColumnPopover} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }} slotProps={{ paper: { sx: { width: 340, maxHeight: 560, display: 'flex', flexDirection: 'column', borderRadius: 2, boxShadow: '0 12px 40px rgba(15,23,42,0.12)', border: '1px solid #e5e7eb' } } }}>
                 <Box sx={{ p: 1.5, borderBottom: '1px solid', borderColor: 'divider', bgcolor: '#3b82f6', color: 'white' }}>
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><Typography sx={{ fontWeight: 600, fontSize: '0.85rem' }}>Tampilkan Kolom</Typography><IconButton size="small" onClick={closeColumnPopover} sx={{ color: 'white', width: 24, height: 24 }}><X size={16} /></IconButton></Box>
@@ -745,7 +755,6 @@ export default function TertarikPO() {
                 <Box sx={{ p: 1.25, borderTop: '1px solid', borderColor: 'divider', bgcolor: '#f9fafb' }}><Button fullWidth variant="contained" size="small" onClick={closeColumnPopover} sx={{ bgcolor: '#3b82f6', '&:hover': { bgcolor: '#2563eb' }, fontSize: '0.78rem', borderRadius: 999 }}>Selesai</Button></Box>
             </Popover>
 
-            {/* Detail Dialog */}
             <Dialog open={detailOpen} onClose={() => setDetailOpen(false)} maxWidth="md" fullWidth>
                 <DialogTitle sx={{ bgcolor: '#3b82f6', color: 'white', fontWeight: 600, display: 'flex', justifyContent: 'space-between', alignItems: 'center', py: 1.5 }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>{selectedRow?.namaSekolah || 'Detail'}</Box>
@@ -774,7 +783,6 @@ export default function TertarikPO() {
                 <DialogActions sx={{ p: 1.5, bgcolor: '#f9fafb' }}><Button variant="contained" size="small" onClick={() => setDetailOpen(false)} sx={{ bgcolor: '#3b82f6', '&:hover': { bgcolor: '#2563eb' }, borderRadius: 999 }}>Tutup</Button></DialogActions>
             </Dialog>
 
-            {/* Image Preview */}
             <Dialog open={!!imagePreview} onClose={() => setImagePreview(null)} maxWidth="lg">
                 <IconButton onClick={() => setImagePreview(null)} sx={{ position: 'absolute', right: 8, top: 8, bgcolor: 'rgba(0,0,0,0.5)', color: 'white', zIndex: 1 }}><X size={20} /></IconButton>
                 <Box component="img" src={imagePreview} sx={{ display: 'block', maxWidth: '90vw', maxHeight: '90vh' }} />

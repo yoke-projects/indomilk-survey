@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+﻿import React, { useState, useEffect, useMemo } from 'react';
 import {
     Box, Typography, Paper, IconButton, Chip, Dialog, DialogTitle, DialogContent,
     DialogActions, Button, Grid, Select, MenuItem, FormControl,
@@ -8,7 +8,7 @@ import {
 import {
     X, ChevronDown, ChevronUp, Filter, AlertTriangle, TrendingUp,
     TrendingDown, ShoppingCart, Users, DollarSign, CheckCircle,
-    Clock, Truck, FileText, BarChart3
+    Clock, Truck, FileText, BarChart3, Timer, Zap
 } from 'lucide-react';
 import {
     BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, XAxis, YAxis,
@@ -17,6 +17,7 @@ import {
 } from 'recharts';
 import { ref, onValue } from 'firebase/database';
 import { db } from '../firebase';
+import { hitungSisaHari, tambahHari } from '../utils/tertarikPOColumns';
 
 // ===== KOSTANTA =====
 const COLORS = {
@@ -96,7 +97,22 @@ const isReschedule = (value) => {
 
 const getGradeColor = (grade) => grade === 'A' ? 'success' : grade === 'B' ? 'warning' : grade === 'C' ? 'error' : 'default';
 
-// ===== KOMPONEN PIE CHART KARTU (reusable) =====
+// ===== HELPER: Warna Sisa Hari =====
+const getSisaHariStyle = (value) => {
+    if (value === null || value === undefined || isNaN(Number(value))) {
+        return { label: '-', color: '#9ca3af', bgcolor: '#f3f4f6' };
+    }
+    const num = Number(value);
+    if (num >= 16) {
+        return { label: `${num} hari`, color: '#059669', bgcolor: '#d1fae5' };
+    } else if (num >= 8) {
+        return { label: `${num} hari`, color: '#b45309', bgcolor: '#fef3c7' };
+    } else {
+        return { label: `${num} hari`, color: '#dc2626', bgcolor: '#fee2e2' };
+    }
+};
+
+// ===== KOMPONEN PIE CHART KARTU =====
 const PieChartCard = ({ title, data, height = 300 }) => {
     const total = data.reduce((sum, d) => sum + d.value, 0);
     return (
@@ -123,7 +139,6 @@ const PieChartCard = ({ title, data, height = 300 }) => {
                     />
                 </PieChart>
             </ResponsiveContainer>
-            {/* Legend custom */}
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, justifyContent: 'center', mt: 1 }}>
                 {data.map((entry, i) => (
                     <Box key={i} sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
@@ -175,7 +190,6 @@ export default function Dashboard() {
         Object.values(activeFilter).filter(v => v !== '' && v !== null && v !== undefined).length,
     [activeFilter]);
 
-    // ===== FILTERED DATA =====
     const filteredSurvei = useMemo(() => {
         return surveiData.filter(s => {
             const f = activeFilter;
@@ -204,14 +218,27 @@ export default function Dashboard() {
         });
     }, [poData, activeFilter]);
 
-    // ===== SCORECARDS =====
+    // ===== SCORECARDS UTAMA =====
     const scorecards = useMemo(() => {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+
         const totalSurvei = filteredSurvei.length;
         const tertarik = filteredSurvei.filter(s => isTertarik(s.tertarik)).length;
         const tidakTertarik = filteredSurvei.filter(s => s.tertarik && !isTertarik(s.tertarik) && !isReschedule(s.tertarik)).length;
         const reschedule = filteredSurvei.filter(s => isReschedule(s.tertarik)).length;
         const totalPO = filteredPO.length;
-        const poDatang = filteredPO.filter(p => p.tanggalPODatang).length;
+
+        const poDatang = filteredPO.filter(p => {
+            const t = parseTanggal(p.tanggalPODatang);
+            return t && t < today;
+        }).length;
+
+        const poOutstanding = filteredPO.filter(p => {
+            const t = parseTanggal(p.tanggalPODatang);
+            return !t || t >= today;
+        }).length;
+
         const totalRevenue = filteredPO.reduce((sum, p) => sum + (Number(p.nominalInvoice) || 0), 0);
         const avgSkor = filteredSurvei.length > 0
             ? (filteredSurvei.reduce((sum, s) => sum + (Number(s.totalSkor) || 0), 0) / filteredSurvei.length).toFixed(1)
@@ -223,11 +250,36 @@ export default function Dashboard() {
             { label: 'Tidak Tertarik', value: tidakTertarik, color: COLORS.error, icon: TrendingDown, type: 'tidakTertarik' },
             { label: 'Reschedule', value: reschedule, color: COLORS.warning, icon: Clock, type: 'reschedule' },
             { label: 'Total PO', value: totalPO, color: COLORS.purple, icon: ShoppingCart, type: 'po' },
-            { label: 'PO Datang', value: poDatang, color: COLORS.cyan, icon: Truck, type: 'poDatang' },
+            { label: 'PO Datang', value: poDatang, color: COLORS.success, icon: Truck, type: 'poDatang' },
+            { label: 'Outstanding PO', value: poOutstanding, color: COLORS.warning, icon: AlertTriangle, type: 'poOutstanding' },
             { label: 'Total Revenue', value: `Rp ${(totalRevenue / 1000000).toFixed(1)}M`, color: COLORS.orange, icon: DollarSign, type: 'revenue' },
             { label: 'Avg Skor', value: avgSkor, color: COLORS.pink, icon: TrendingUp, type: 'avgSkor' },
         ];
     }, [filteredSurvei, filteredPO]);
+
+    // ===== SCORECARDS SISA HARI (BARU) =====
+    const sisaHariStats = useMemo(() => {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+
+        // Hitung sisa hari untuk setiap PO yang sudah datang (tanggalPODatang <= today)
+        const sisaHariList = filteredPO
+            .filter(p => {
+                const t = parseTanggal(p.tanggalPODatang);
+                return t && t <= today;
+            })
+            .map(p => {
+                const endTgl = tambahHari(p.tanggalPODatang, 30);
+                return hitungSisaHari(endTgl);
+            })
+            .filter(s => s !== null && s !== undefined && !isNaN(Number(s)));
+
+        const sisa16Plus = sisaHariList.filter(s => Number(s) >= 16).length;
+        const sisa8_15 = sisaHariList.filter(s => Number(s) >= 8 && Number(s) <= 15).length;
+        const sisa7 = sisaHariList.filter(s => Number(s) <= 7).length;
+
+        return { sisa16Plus, sisa8_15, sisa7, total: sisaHariList.length };
+    }, [filteredPO]);
 
     // ===== ALERTS =====
     const alerts = useMemo(() => {
@@ -236,7 +288,7 @@ export default function Dashboard() {
         const sevenDaysLater = new Date(today);
         sevenDaysLater.setDate(today.getDate() + 7);
 
-        const result = { comingSoon: [], delivered: [], invoicePending: [], overdue: [] };
+        const result = { comingSoon: [], delivered: [], invoicePending: [], overdue: [], outstanding: [] };
 
         filteredPO.forEach(po => {
             const estimasi = parseTanggal(po.estimasiPengiriman);
@@ -244,20 +296,26 @@ export default function Dashboard() {
             const faktur = parseTanggal(po.tglFakturTerbit);
 
             if (datang) {
-                result.delivered.push(po);
-                if (!faktur) result.invoicePending.push(po);
+                if (datang < today) {
+                    result.delivered.push(po);
+                    if (!faktur) result.invoicePending.push(po);
+                } else {
+                    result.outstanding.push(po);
+                }
             } else if (estimasi) {
                 if (estimasi <= today) result.overdue.push(po);
                 else if (estimasi <= sevenDaysLater) result.comingSoon.push(po);
+            } else {
+                result.outstanding.push(po);
             }
         });
 
         return result;
     }, [filteredPO]);
 
-    const totalAlerts = alerts.comingSoon.length + alerts.delivered.length + alerts.invoicePending.length + alerts.overdue.length;
+    const totalAlerts = alerts.comingSoon.length + alerts.delivered.length + alerts.invoicePending.length + alerts.overdue.length + alerts.outstanding.length;
 
-    // ===== CHART 1: Survei per Personil (Stacked Bar) =====
+    // ===== CHARTS =====
     const chartPersonil = useMemo(() => {
         const map = {};
         filteredSurvei.forEach(s => {
@@ -271,7 +329,6 @@ export default function Dashboard() {
         return Object.values(map).sort((a, b) => b.total - a.total).slice(0, 10);
     }, [filteredSurvei]);
 
-    // ===== CHART 2: Survei vs Tertarik vs PO (Composed) =====
     const chartConversion = useMemo(() => {
         const months = ['JANUARI', 'FEBRUARI', 'MARET', 'APRIL', 'MEI', 'JUNI', 'JULI', 'AGUSTUS', 'SEPTEMBER', 'OKTOBER', 'NOVEMBER', 'DESEMBER'];
         return months.map(m => {
@@ -287,7 +344,6 @@ export default function Dashboard() {
         });
     }, [filteredSurvei, filteredPO]);
 
-    // ===== CHART 3: Komposisi Status Survei (PIE) =====
     const chartStatus = useMemo(() => {
         const tertarik = filteredSurvei.filter(s => isTertarik(s.tertarik)).length;
         const tidakTertarik = filteredSurvei.filter(s => s.tertarik && !isTertarik(s.tertarik) && !isReschedule(s.tertarik)).length;
@@ -301,7 +357,6 @@ export default function Dashboard() {
         ].filter(x => x.value > 0);
     }, [filteredSurvei]);
 
-    // ===== CHART 4: Grade Kantin (PIE - UBAH DARI BAR) =====
     const chartGrade = useMemo(() => {
         const grades = { A: 0, B: 0, C: 0, '-': 0 };
         filteredSurvei.forEach(s => {
@@ -317,7 +372,6 @@ export default function Dashboard() {
         ].filter(x => x.value > 0);
     }, [filteredSurvei]);
 
-    // ===== CHART 5: PO per Kategori (PIE - UBAH DARI AREA, AGREGAT TOTAL) =====
     const chartPOKategori = useMemo(() => {
         const totalUHT = filteredPO.reduce((sum, p) => sum + (Number(p.totalUHT) || 0), 0);
         const totalBotol = filteredPO.reduce((sum, p) => sum + (Number(p.totalBotolCair) || 0), 0);
@@ -331,6 +385,8 @@ export default function Dashboard() {
 
     // ===== HANDLERS =====
     const handleScorecardClick = (card) => {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
         let data = [];
         let title = '';
         if (card.type === 'survei') { data = filteredSurvei; title = 'Detail Semua Survei'; }
@@ -338,8 +394,15 @@ export default function Dashboard() {
         else if (card.type === 'tidakTertarik') { data = filteredSurvei.filter(s => s.tertarik && !isTertarik(s.tertarik) && !isReschedule(s.tertarik)); title = 'Detail Kantin Tidak Tertarik'; }
         else if (card.type === 'reschedule') { data = filteredSurvei.filter(s => isReschedule(s.tertarik)); title = 'Detail Reschedule'; }
         else if (card.type === 'po') { data = filteredPO; title = 'Detail Semua PO'; }
-        else if (card.type === 'poDatang') { data = filteredPO.filter(p => p.tanggalPODatang); title = 'Detail PO Sudah Datang'; }
-        else if (card.type === 'revenue') { data = filteredPO.filter(p => Number(p.nominalInvoice) > 0); title = 'Detail Revenue (PO dengan Nominal)'; }
+        else if (card.type === 'poDatang') {
+            data = filteredPO.filter(p => { const t = parseTanggal(p.tanggalPODatang); return t && t < today; });
+            title = 'Detail PO Datang (< Today)';
+        }
+        else if (card.type === 'poOutstanding') {
+            data = filteredPO.filter(p => { const t = parseTanggal(p.tanggalPODatang); return !t || t >= today; });
+            title = 'Detail Outstanding PO (>= Today)';
+        }
+        else if (card.type === 'revenue') { data = filteredPO.filter(p => Number(p.nominalInvoice) > 0); title = 'Detail Revenue'; }
         else if (card.type === 'avgSkor') { data = [...filteredSurvei].sort((a, b) => (Number(b.totalSkor) || 0) - (Number(a.totalSkor) || 0)); title = 'Detail Survei (Sorted by Skor)'; }
         setDetailDialog({ open: true, title, data, type: card.type });
     };
@@ -347,9 +410,10 @@ export default function Dashboard() {
     const handleAlertClick = (type) => {
         const alertMap = {
             comingSoon: { title: 'PO Coming Soon (7 Hari)', alerts: alerts.comingSoon },
-            delivered: { title: 'PO Sudah Datang', alerts: alerts.delivered },
+            delivered: { title: 'PO Sudah Datang (< Today)', alerts: alerts.delivered },
             invoicePending: { title: 'Invoice Pending (Belum Faktur)', alerts: alerts.invoicePending },
             overdue: { title: 'PO Overdue (Lewat Estimasi)', alerts: alerts.overdue },
+            outstanding: { title: 'Outstanding PO (>= Today)', alerts: alerts.outstanding },
         };
         const info = alertMap[type];
         if (info) setAlertsDialog({ open: true, ...info });
@@ -370,14 +434,12 @@ export default function Dashboard() {
 
     return (
         <Box sx={{ width: '100%', maxWidth: '100%' }}>
-            {/* Breadcrumb */}
             <Box sx={{ mb: 2 }}>
                 <Typography sx={{ fontSize: '0.78rem', color: '#6b7280' }}>
                     Home &gt; <span style={{ color: '#111827', fontWeight: 500 }}>Dashboard</span>
                 </Typography>
             </Box>
 
-            {/* Title */}
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2.5, flexWrap: 'wrap', gap: 1.5 }}>
                 <Box>
                     <Typography variant="h4" sx={{ color: '#111827', display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -435,12 +497,15 @@ export default function Dashboard() {
                 </Collapse>
             </Paper>
 
-            {/* SCORECARDS */}
+            {/* SCORECARDS UTAMA - 9 KARTU */}
+            <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.5, color: '#374151', display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                <BarChart3 size={16} /> Metrik Utama
+            </Typography>
             <Grid container spacing={2} sx={{ mb: 2.5 }}>
                 {scorecards.map((card) => {
                     const Icon = card.icon;
                     return (
-                        <Grid size={{ xs: 6, sm: 6, md: 3 }} key={card.label}>
+                        <Grid size={{ xs: 6, sm: 6, md: 2.4 }} key={card.label}>
                             <Paper onClick={() => handleScorecardClick(card)} sx={{ p: 1.75, cursor: 'pointer', transition: 'all 0.2s', '&:hover': { transform: 'translateY(-2px)', boxShadow: '0 8px 24px rgba(0,0,0,0.08)', borderColor: card.color } }}>
                                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                     <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -449,6 +514,36 @@ export default function Dashboard() {
                                     </Box>
                                     <Box sx={{ width: 40, height: 40, borderRadius: 2, background: `${card.color}15`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                                         <Icon size={20} color={card.color} />
+                                    </Box>
+                                </Box>
+                            </Paper>
+                        </Grid>
+                    );
+                })}
+            </Grid>
+
+            {/* SCORECARDS SISA HARI - 3 KARTU (BARU) */}
+            <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1.5, color: '#374151', display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                <Timer size={16} /> Sisa Hari Batch (30 Hari Setelah PO Datang)
+            </Typography>
+            <Grid container spacing={2} sx={{ mb: 2.5 }}>
+                {[
+                    { label: 'Sisa 16-30 Hari', value: sisaHariStats.sisa16Plus, color: '#059669', icon: Timer, desc: 'Masih aman' },
+                    { label: 'Sisa 8-15 Hari', value: sisaHariStats.sisa8_15, color: '#d97706', icon: AlertTriangle, desc: 'Perhatian' },
+                    { label: 'Sisa ≤7 Hari', value: sisaHariStats.sisa7, color: '#dc2626', icon: Zap, desc: 'Urgent!' },
+                ].map((card) => {
+                    const Icon = card.icon;
+                    return (
+                        <Grid size={{ xs: 6, sm: 6, md: 4 }} key={card.label}>
+                            <Paper sx={{ p: 2, border: `2px solid ${card.color}30`, bgcolor: `${card.color}08`, transition: 'all 0.2s', '&:hover': { border: `2px solid ${card.color}`, bgcolor: `${card.color}15` } }}>
+                                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <Box sx={{ flex: 1, minWidth: 0 }}>
+                                        <Typography sx={{ fontSize: '0.72rem', fontWeight: 600, color: card.color, mb: 0.4 }}>{card.label}</Typography>
+                                        <Typography sx={{ fontSize: '1.75rem', fontWeight: 700, color: card.color, lineHeight: 1 }}>{card.value}</Typography>
+                                        <Typography sx={{ fontSize: '0.65rem', color: '#6b7280', mt: 0.5 }}>{card.desc}</Typography>
+                                    </Box>
+                                    <Box sx={{ width: 44, height: 44, borderRadius: 2, background: `${card.color}20`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                                        <Icon size={22} color={card.color} strokeWidth={2} />
                                     </Box>
                                 </Box>
                             </Paper>
@@ -466,21 +561,22 @@ export default function Dashboard() {
                 <Grid container spacing={1.5}>
                     {[
                         { key: 'overdue', label: 'Overdue', desc: 'Lewat estimasi, belum datang', count: alerts.overdue.length, color: COLORS.error, icon: AlertTriangle },
-                        { key: 'invoicePending', label: 'Invoice Pending', desc: 'Sudah datang, belum faktur', count: alerts.invoicePending.length, color: COLORS.warning, icon: FileText },
+                        { key: 'outstanding', label: 'Outstanding', desc: 'Tgl datang >= today / belum', count: alerts.outstanding.length, color: COLORS.warning, icon: Clock },
+                        { key: 'invoicePending', label: 'Invoice Pending', desc: 'Sudah datang, belum faktur', count: alerts.invoicePending.length, color: COLORS.purple, icon: FileText },
                         { key: 'comingSoon', label: 'Coming Soon', desc: 'Estimasi 7 hari ke depan', count: alerts.comingSoon.length, color: COLORS.primary, icon: Clock },
-                        { key: 'delivered', label: 'Delivered', desc: 'PO sudah datang', count: alerts.delivered.length, color: COLORS.success, icon: Truck },
+                        { key: 'delivered', label: 'Delivered', desc: 'PO sudah datang (< today)', count: alerts.delivered.length, color: COLORS.success, icon: Truck },
                     ].map(alert => {
                         const Icon = alert.icon;
                         return (
-                            <Grid size={{ xs: 6, md: 3 }} key={alert.key}>
+                            <Grid size={{ xs: 6, md: 2.4 }} key={alert.key}>
                                 <Paper onClick={() => handleAlertClick(alert.key)} sx={{ p: 1.5, cursor: 'pointer', border: `1.5px solid ${alert.color}30`, bgcolor: `${alert.color}08`, transition: 'all 0.2s', '&:hover': { border: `1.5px solid ${alert.color}`, bgcolor: `${alert.color}15` } }}>
                                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                                         <Icon size={20} color={alert.color} />
                                         <Box sx={{ flex: 1, minWidth: 0 }}>
-                                            <Typography sx={{ fontSize: '0.78rem', fontWeight: 700, color: alert.color }}>{alert.label}</Typography>
-                                            <Typography sx={{ fontSize: '0.65rem', color: '#6b7280' }}>{alert.desc}</Typography>
+                                            <Typography sx={{ fontSize: '0.75rem', fontWeight: 700, color: alert.color }}>{alert.label}</Typography>
+                                            <Typography sx={{ fontSize: '0.62rem', color: '#6b7280' }}>{alert.desc}</Typography>
                                         </Box>
-                                        <Typography sx={{ fontSize: '1.25rem', fontWeight: 800, color: alert.color }}>{alert.count}</Typography>
+                                        <Typography sx={{ fontSize: '1.15rem', fontWeight: 800, color: alert.color }}>{alert.count}</Typography>
                                     </Box>
                                 </Paper>
                             </Grid>
@@ -489,7 +585,7 @@ export default function Dashboard() {
                 </Grid>
             </Paper>
 
-            {/* CHARTS ROW 1: Personil Bar + Status Pie */}
+            {/* CHARTS ROW 1 */}
             <Grid container spacing={2} sx={{ mb: 2.5 }}>
                 <Grid size={{ xs: 12, md: 7 }}>
                     <Paper sx={{ p: 2, borderRadius: 2 }}>
@@ -513,7 +609,7 @@ export default function Dashboard() {
                 </Grid>
             </Grid>
 
-            {/* CHARTS ROW 2: Conversion Line + 2 Pie Charts */}
+            {/* CHARTS ROW 2 */}
             <Grid container spacing={2} sx={{ mb: 2.5 }}>
                 <Grid size={{ xs: 12, md: 6 }}>
                     <Paper sx={{ p: 2, borderRadius: 2 }}>
@@ -559,8 +655,8 @@ export default function Dashboard() {
                                     {detailDialog.type === 'revenue' && <TableCell sx={{ bgcolor: '#f9fafb', fontWeight: 600 }}>Nominal</TableCell>}
                                     {detailDialog.type === 'avgSkor' && <TableCell sx={{ bgcolor: '#f9fafb', fontWeight: 600 }}>Skor</TableCell>}
                                     {detailDialog.type === 'avgSkor' && <TableCell sx={{ bgcolor: '#f9fafb', fontWeight: 600 }}>Grade</TableCell>}
-                                    {['po', 'poDatang'].includes(detailDialog.type) && <TableCell sx={{ bgcolor: '#f9fafb', fontWeight: 600 }}>No. PO</TableCell>}
-                                    {['po', 'poDatang'].includes(detailDialog.type) && <TableCell sx={{ bgcolor: '#f9fafb', fontWeight: 600 }}>Status</TableCell>}
+                                    {['po', 'poDatang', 'poOutstanding'].includes(detailDialog.type) && <TableCell sx={{ bgcolor: '#f9fafb', fontWeight: 600 }}>No. PO</TableCell>}
+                                    {['po', 'poDatang', 'poOutstanding'].includes(detailDialog.type) && <TableCell sx={{ bgcolor: '#f9fafb', fontWeight: 600 }}>Status</TableCell>}
                                 </TableRow>
                             </TableHead>
                             <TableBody>
@@ -574,8 +670,24 @@ export default function Dashboard() {
                                         {detailDialog.type === 'revenue' && <TableCell sx={{ color: COLORS.success, fontWeight: 600 }}>Rp {(Number(d.nominalInvoice) || 0).toLocaleString('id-ID')}</TableCell>}
                                         {detailDialog.type === 'avgSkor' && <TableCell sx={{ fontWeight: 700 }}>{d.totalSkor || 0}</TableCell>}
                                         {detailDialog.type === 'avgSkor' && <TableCell><Chip label={d.gradeSekolah || '-'} size="small" color={getGradeColor(d.gradeSekolah)} sx={{ height: 20, fontSize: '0.7rem' }} /></TableCell>}
-                                        {['po', 'poDatang'].includes(detailDialog.type) && <TableCell>{d.nomorPO || '-'}</TableCell>}
-                                        {['po', 'poDatang'].includes(detailDialog.type) && <TableCell><Chip label={d.tanggalPODatang ? 'Datang' : 'Proses'} size="small" color={d.tanggalPODatang ? 'success' : 'warning'} sx={{ height: 20, fontSize: '0.7rem' }} /></TableCell>}
+                                        {['po', 'poDatang', 'poOutstanding'].includes(detailDialog.type) && <TableCell>{d.nomorPO || '-'}</TableCell>}
+                                        {['po', 'poDatang', 'poOutstanding'].includes(detailDialog.type) && (
+                                            <TableCell>
+                                                {(() => {
+                                                    const today = new Date(); today.setHours(0, 0, 0, 0);
+                                                    const t = parseTanggal(d.tanggalPODatang);
+                                                    const isDatang = t && t < today;
+                                                    return (
+                                                        <Chip
+                                                            label={isDatang ? 'Datang' : 'Outstanding'}
+                                                            size="small"
+                                                            color={isDatang ? 'success' : 'warning'}
+                                                            sx={{ height: 20, fontSize: '0.7rem' }}
+                                                        />
+                                                    );
+                                                })()}
+                                            </TableCell>
+                                        )}
                                     </TableRow>
                                 )) : (
                                     <TableRow><TableCell colSpan={8} align="center" sx={{ py: 4, color: '#9ca3af' }}>Tidak ada data</TableCell></TableRow>
