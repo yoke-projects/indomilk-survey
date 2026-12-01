@@ -9,6 +9,8 @@ import TertarikPO from './pages/TertarikPO';
 import Dashboard from './pages/Dashboard';
 import MatchingDetection from './pages/MatchingDetection';
 import POTerkirim from './pages/POTerkirim';
+import POSM from './pages/POSM';
+
 
 const appTheme = createTheme({
     palette: {
@@ -109,6 +111,8 @@ function App() {
                 return <MatchingDetection />;
             case 'po-terkirim':
                 return <POTerkirim />;
+                case 'posm':
+    return <POSM />;
         }
     };
 

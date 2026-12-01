@@ -6,7 +6,7 @@ import {
 } from '@mui/material';
 import {
     Users, BarChart3, ShoppingCart, Menu, ChevronLeft, ChevronRight, ChevronDown,
-    Settings as SettingsIcon, Heart,LayoutDashboard,Link2,Truck
+    Settings as SettingsIcon, Heart,LayoutDashboard,Link2,Truck,Package
 } from 'lucide-react';
 
 const DRAWER_EXPANDED_WIDTH = 260;
@@ -22,6 +22,7 @@ const menuSections = [
             { key: 'tertarik', label: 'Tertarik & PO', icon: Heart },
             { key: 'po-terkirim', label: 'PO Terkirim', icon: Truck },
             { key: 'matching', label: 'Matching Detection', icon: Link2 },
+            { key: 'posm', label: 'POSM', icon: Package },
 
         ],
     },

@@ -6,7 +6,7 @@ import {
 } from '@mui/material';
 import {
     Trash2, Database, ShieldAlert, Check, X, AlertTriangle,
-    Users, ShoppingCart, BarChart3, RefreshCw
+    Users, ShoppingCart, BarChart3, RefreshCw, Package
 } from 'lucide-react';
 import { ref, onValue, remove } from 'firebase/database';
 import { db } from '../firebase';
@@ -21,6 +21,14 @@ const DATABASE_NODES = [
         warning: 'Semua data personil akan dihapus permanen',
     },
     {
+        key: 'survei_data',
+        label: 'Data Survei',
+        description: 'Data survei kantin sekolah (78 kolom)',
+        icon: BarChart3,
+        color: '#f59e0b',
+        warning: 'Semua data survei termasuk skor & grade akan hilang',
+    },
+    {
         key: 'po_data',
         label: 'Data Purchase Order',
         description: 'Data PO kantin sekolah (40 kolom)',
@@ -29,12 +37,12 @@ const DATABASE_NODES = [
         warning: 'Semua data PO termasuk foto & nominal akan hilang',
     },
     {
-        key: 'survei_data',
-        label: 'Data Survei',
-        description: 'Data survei kantin sekolah (78 kolom)',
-        icon: BarChart3,
-        color: '#f59e0b',
-        warning: 'Semua data survei termasuk skor & grade akan hilang',
+        key: 'posm_data',
+        label: 'Data POSM',
+        description: 'Data Point of Sales Material (Stiker, Banner, Taplak, Floor Mat)',
+        icon: Package,
+        color: '#8b5cf6',
+        warning: 'Semua data POSM termasuk foto dokumentasi akan hilang',
     },
 ];
 
@@ -82,16 +90,13 @@ export default function Settings() {
             setTimeout(() => setNotification(null), 4000);
             return;
         }
-
         setDeleting(true);
         setDeleteProgress(10);
-
         try {
             const dbRef = ref(db, selectedDb.key);
             setDeleteProgress(50);
             await remove(dbRef);
             setDeleteProgress(100);
-
             setNotification({
                 type: 'success',
                 message: `Berhasil menghapus semua data ${selectedDb.label}`,
@@ -188,7 +193,6 @@ export default function Settings() {
                                     }}>
                                         <Icon size={28} color={node.color} strokeWidth={2} />
                                     </Box>
-
                                     {/* Info */}
                                     <Box sx={{ flex: 1, minWidth: 200 }}>
                                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5, flexWrap: 'wrap' }}>
@@ -213,7 +217,6 @@ export default function Settings() {
                                             Node: {node.key}
                                         </Typography>
                                     </Box>
-
                                     {/* Delete Button */}
                                     <Button
                                         variant="outlined"
@@ -269,7 +272,6 @@ export default function Settings() {
                     <AlertTriangle size={20} />
                     Konfirmasi Hapus Database
                 </DialogTitle>
-
                 <DialogContent sx={{ p: 3 }}>
                     {selectedDb && (
                         <>
@@ -284,7 +286,6 @@ export default function Settings() {
                                     </Typography>
                                 </Box>
                             </Box>
-
                             <Box sx={{ mb: 2 }}>
                                 <Typography sx={{ fontSize: '0.82rem', color: '#374151', mb: 1, fontWeight: 600 }}>
                                     Jumlah data yang akan dihapus:
@@ -298,9 +299,7 @@ export default function Settings() {
                                     }}
                                 />
                             </Box>
-
                             <Divider sx={{ my: 2 }} />
-
                             <Typography sx={{ fontSize: '0.82rem', color: '#374151', mb: 1, fontWeight: 600 }}>
                                 Untuk mengonfirmasi, ketik <strong style={{ color: '#dc2626' }}>HAPUS</strong> di bawah ini:
                             </Typography>
@@ -320,7 +319,6 @@ export default function Settings() {
                                     },
                                 }}
                             />
-
                             {deleting && (
                                 <Box sx={{ mt: 2 }}>
                                     <Typography sx={{ fontSize: '0.78rem', color: '#6b7280', mb: 0.5 }}>
@@ -336,7 +334,6 @@ export default function Settings() {
                         </>
                     )}
                 </DialogContent>
-
                 <DialogActions sx={{ p: 2, bgcolor: '#f9fafb' }}>
                     <Button
                         onClick={handleCloseDeleteDialog}
