@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Box, Typography, Button, TextField, Dialog, DialogTitle,
   DialogContent, DialogActions, Table, TableBody, TableCell, TableContainer,
@@ -10,7 +10,6 @@ import {
 import { ref, onValue, push, set, remove, update } from 'firebase/database';
 import { db } from '../firebase';
 
-// ===== PILL BUTTON COMPONENT =====
 const PillButton = ({ icon: Icon, label, active, badge, onClick, color = 'default', endIcon: EndIcon }) => {
   const colorMap = {
     default: { border: '#d1d5db', color: '#374151', bg: 'white', hover: '#f9fafb' },
@@ -19,34 +18,13 @@ const PillButton = ({ icon: Icon, label, active, badge, onClick, color = 'defaul
   };
   const c = colorMap[color];
   return (
-    <Button
-      onClick={onClick}
-      variant="outlined"
-      size="small"
+    <Button onClick={onClick} variant="outlined" size="small"
       startIcon={Icon ? <Icon size={15} /> : null}
       endIcon={EndIcon ? <EndIcon size={14} /> : null}
-      sx={{
-        borderRadius: 999,
-        borderColor: c.border,
-        color: c.color,
-        bgcolor: c.bg,
-        px: 1.5,
-        py: 0.6,
-        fontSize: '0.82rem',
-        fontWeight: 500,
-        '&:hover': { bgcolor: c.hover, borderColor: c.color },
-      }}
-    >
+      sx={{ borderRadius: 999, borderColor: c.border, color: c.color, bgcolor: c.bg, px: 1.5, py: 0.6, fontSize: '0.82rem', fontWeight: 500, '&:hover': { bgcolor: c.hover, borderColor: c.color } }}>
       {label}
       {badge !== undefined && badge > 0 && (
-        <Box sx={{
-          ml: 0.5, minWidth: 18, height: 18, borderRadius: 999,
-          bgcolor: '#3b82f6', color: 'white',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          fontSize: '0.65rem', fontWeight: 700, px: 0.5,
-        }}>
-          {badge}
-        </Box>
+        <Box sx={{ ml: 0.5, minWidth: 18, height: 18, borderRadius: 999, bgcolor: '#3b82f6', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.65rem', fontWeight: 700, px: 0.5 }}>{badge}</Box>
       )}
     </Button>
   );
@@ -77,7 +55,7 @@ export default function PersonnelManagement() {
       setLoading(false);
     }, (err) => {
       console.error(err);
-      setError("Gagal memuat data. Periksa konfigurasi Firebase.");
+      setError('Gagal memuat data. Periksa konfigurasi Firebase.');
       setLoading(false);
     });
     return () => unsubscribe();
@@ -120,7 +98,7 @@ export default function PersonnelManagement() {
     setSubmitLoading(true);
     try {
       if (!formData.userid || !formData.nama || !formData.role) {
-        throw new Error("User ID, Nama, dan Role wajib diisi!");
+        throw new Error('User ID, Nama, dan Role wajib diisi!');
       }
       const finalCreatedAt = isEditMode
         ? (formData.createdAt || new Date().toISOString())
@@ -148,12 +126,12 @@ export default function PersonnelManagement() {
   };
 
   const handleDelete = async (id) => {
-    if (window.confirm("Yakin ingin menghapus personil ini?")) {
+    if (window.confirm('Yakin ingin menghapus personil ini?')) {
       try {
         await remove(ref(db, `data_personil/${id}`));
       } catch (err) {
-        console.error("Gagal menghapus:", err);
-        alert("Gagal menghapus data.");
+        console.error('Gagal menghapus:', err);
+        alert('Gagal menghapus data.');
       }
     }
   };
@@ -185,9 +163,7 @@ export default function PersonnelManagement() {
         </Typography>
       </Box>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2.5, flexWrap: 'wrap', gap: 1.5 }}>
-        <Typography variant="h4" sx={{ color: '#111827' }}>
-          Personil
-        </Typography>
+        <Typography variant="h4" sx={{ color: '#111827' }}>Personil</Typography>
       </Box>
       <Paper sx={{ p: 3, mb: 2, bgcolor: 'white', borderRadius: 2 }}>
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, mb: 2, flexWrap: 'wrap' }}>
