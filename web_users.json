@@ -1,0 +1,23 @@
+{
+    "admin_001": {
+        "userid": "admin",
+        "nama": "Administrator",
+        "role": "Admin",
+        "password": "admin123",
+        "isActive": true,
+        "allowedPages": [
+            "dashboard",
+            "survei",
+            "po-management",
+            "tertarik-po",
+            "po-terkirim",
+            "posm",
+            "absensi",
+            "personil",
+            "matching",
+            "settings",
+            "user-management"
+        ],
+        "createdAt": "2026-12-04T00:00:00.000Z"
+    }
+}

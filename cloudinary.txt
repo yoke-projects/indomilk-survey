@@ -1,0 +1,5 @@
+
+
+CLOUDINARY_URL=cloudinary://<232785292181373>:<qpVQcLQfnCDkxiFX5YsDB_gv9ZQ >@lrb39vau
+
+upload preset = indomilk_posm

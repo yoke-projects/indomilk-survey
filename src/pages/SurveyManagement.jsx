@@ -804,7 +804,7 @@ export default function SurveyManagement() {
                 <DialogContent dividers sx={{ p: 0, maxHeight: 500, overflow: 'auto' }}>
                     <Box sx={{ p: 2, bgcolor: '#fffbeb', borderBottom: '1px solid #fde68a' }}>
                         <Typography sx={{ fontSize: '0.82rem', color: '#92400e', fontWeight: 500 }}>Data berikut sudah ada di database berdasarkan <strong>Nama Sekolah + Kantin Name</strong>. Pilih action untuk setiap data:</Typography>
-                        <Typography sx={{ fontSize: '0.75rem', color: '#92400e', mt: 0.5 }}><strong>Update</strong> = timpa data lama | <strong>Skip</strong> = lewati</Typography>
+                        <Typography sx={{ fontSize: '0.75rem', color: '#92400e', mt: 0.5 }}><strong>Update</strong>= timpa data lama | <strong>Skip</strong>= lewati</Typography>
                     </Box>
                     <Box sx={{ p: 1.5, borderBottom: '1px solid #e5e7eb', display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', bgcolor: '#f9fafb' }}>
                         <Typography sx={{ fontSize: '0.78rem', fontWeight: 600, color: '#374151', mr: 1 }}>Bulk Action:</Typography>

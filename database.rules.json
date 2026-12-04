@@ -1,0 +1,11 @@
+{
+  "rules": {
+    ".read": true,
+    ".write": true,
+    "data_personil": { ".indexOn": ["userid", "nama"] },
+    "survei_data": { ".indexOn": ["namaSekolah", "kantinName"] },
+    "po_data": { ".indexOn": ["userid", "namaPersonil", "nomorPO"] },
+    "posm_data": { ".indexOn": ["userid", "namaPersonil", "namaSekolah", "kantinName"] },
+    "absen_data": { ".indexOn": ["userid", "tanggal", "statusAbsenMasuk"] }
+  }
+}
