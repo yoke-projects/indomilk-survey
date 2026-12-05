@@ -6,12 +6,20 @@ import {
 } from '@mui/material';
 import {
     Trash2, Database, ShieldAlert, Check, X, AlertTriangle,
-    Users, ShoppingCart, BarChart3, RefreshCw, Package
+    Users, ShoppingCart, BarChart3, RefreshCw, Package,Truck
 } from 'lucide-react';
 import { ref, onValue, remove } from 'firebase/database';
 import { db } from '../firebase';
 
 const DATABASE_NODES = [
+{
+    key: 'po_kirim_data',
+    label: 'Data PO Kirim',
+    description: 'Data pengiriman actual + Service Level + Kompensasi',
+    icon: Truck,
+    color: '#8b5cf6',
+    warning: 'Semua data pengiriman, service level, dan kompensasi akan hilang',
+},
     {
         key: 'data_personil',
         label: 'Data Personil',

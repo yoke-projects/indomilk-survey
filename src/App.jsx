@@ -14,6 +14,7 @@ import Settings from './pages/Settings';
 import UserManagement from './pages/UserManagement';
 import Header from './components/Header';
 import Sidebar from './components/Sidebar';
+import POKirim from './pages/POKirim';
 
 function ProtectedRoute({ children, user, allowedPages, currentPage }) {
     if (!user) return <Navigate to="/login" replace />;
@@ -117,6 +118,7 @@ export default function App() {
                             <Route path="/survei" element={<ProtectedRoute user={user} allowedPages={user.allowedPages || []} currentPage="survei"><TertarikPO /></ProtectedRoute>} />
                             <Route path="/po-management" element={<ProtectedRoute user={user} allowedPages={user.allowedPages || []} currentPage="po-management"><POManagement /></ProtectedRoute>} />
                             <Route path="/tertarik-po" element={<ProtectedRoute user={user} allowedPages={user.allowedPages || []} currentPage="tertarik-po"><TertarikPO /></ProtectedRoute>} />
+                            <Route path="/po-kirim" element={<ProtectedRoute user={user} allowedPages={user.allowedPages || []} currentPage="po-kirim"><POKirim /></ProtectedRoute>} />
                             <Route path="/po-terkirim" element={<ProtectedRoute user={user} allowedPages={user.allowedPages || []} currentPage="po-terkirim"><POTerkirim /></ProtectedRoute>} />
                             <Route path="/posm" element={<ProtectedRoute user={user} allowedPages={user.allowedPages || []} currentPage="posm"><POSM /></ProtectedRoute>} />
                             <Route path="/absensi" element={<ProtectedRoute user={user} allowedPages={user.allowedPages || []} currentPage="absensi"><Absensi /></ProtectedRoute>} />
