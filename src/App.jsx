@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-route
 import { Box } from '@mui/material';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
+import SurveiManagement from './pages/SurveyManagement';
 import POManagement from './pages/POManagement';
 import TertarikPO from './pages/TertarikPO';
 import POTerkirim from './pages/POTerkirim';
@@ -115,7 +116,7 @@ export default function App() {
                     <MainLayout user={user} onLogout={handleLogout} currentPage={currentPage}>
                         <Routes>
                             <Route path="/dashboard" element={<ProtectedRoute user={user} allowedPages={user.allowedPages || []} currentPage="dashboard"><Dashboard /></ProtectedRoute>} />
-                            <Route path="/survei" element={<ProtectedRoute user={user} allowedPages={user.allowedPages || []} currentPage="survei"><TertarikPO /></ProtectedRoute>} />
+                            <Route path="/survei" element={<ProtectedRoute user={user} allowedPages={user.allowedPages || []} currentPage="survei"><SurveiManagement /></ProtectedRoute>} />
                             <Route path="/po-management" element={<ProtectedRoute user={user} allowedPages={user.allowedPages || []} currentPage="po-management"><POManagement /></ProtectedRoute>} />
                             <Route path="/tertarik-po" element={<ProtectedRoute user={user} allowedPages={user.allowedPages || []} currentPage="tertarik-po"><TertarikPO /></ProtectedRoute>} />
                             <Route path="/po-kirim" element={<ProtectedRoute user={user} allowedPages={user.allowedPages || []} currentPage="po-kirim"><POKirim /></ProtectedRoute>} />
