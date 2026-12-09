@@ -23,7 +23,8 @@ import toast from 'react-hot-toast';
 import {
   PO_KIRIM_COLUMNS, buildPOKirimMapping, normalizeHeader,
   calculateAllTotalsKirim, parseTanggal, formatTanggal, getNamaBulan,
-  formatCurrency, hitungServiceLevel, getStatusTerkirim
+  formatCurrency, hitungServiceLevel, getStatusTerkirim,
+  EDIT_KIRIM_FIELDS, EDIT_KOMPENSASI_FIELDS
 } from '../utils/poKirimColumns';
 
 const ROWS_PER_PAGE = 25;
@@ -66,20 +67,15 @@ const getCurrentUser = () => {
 };
 
 /* =====================================================================
-   KONVERSI TANGGAL AMAN
-   - Mendukung Excel serial (contoh 46321), ISO yyyy-mm-dd, dan dd/mm/yyyy.
-   - Input type="date" hanya menerima yyyy-MM-dd yang valid.
-   - Export selalu menggunakan teks dd/mm/yyyy agar Excel tidak menampilkan serial.
+   KONVERSI TANGGAL AMAN (Fix error 46321)
    ===================================================================== */
 const pad2 = (n) => String(n).padStart(2, '0');
 const EXCEL_EPOCH_UTC = Date.UTC(1899, 11, 30);
-
 const isValidYMD = (year, month, day) => {
   if (!year || month < 1 || month > 12 || day < 1 || day > 31) return false;
   const date = new Date(Date.UTC(year, month - 1, day));
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 };
-
 const excelSerialToDate = (value) => {
   const serial = typeof value === 'number'
     ? value
@@ -88,7 +84,6 @@ const excelSerialToDate = (value) => {
   const date = new Date(EXCEL_EPOCH_UTC + Math.floor(serial) * 86400000);
   return Number.isNaN(date.getTime()) ? null : date;
 };
-
 const toISOInput = (value) => {
   if (value === null || value === undefined || value === '') return '';
   const serialDate = excelSerialToDate(value);
@@ -112,7 +107,6 @@ const toISOInput = (value) => {
   }
   return '';
 };
-
 const toDMY = (value) => {
   if (value === null || value === undefined || value === '') return '';
   const iso = toISOInput(value);
@@ -120,7 +114,6 @@ const toDMY = (value) => {
   const [year, month, day] = iso.split('-');
   return `${day}/${month}/${year}`;
 };
-
 const parseTanggalSafe = (value) => {
   const iso = toISOInput(value);
   if (!iso) return null;
@@ -175,10 +168,36 @@ export default function POKirim() {
   const [selectedRow, setSelectedRow] = useState(null);
   const [imagePreview, setImagePreview] = useState(null);
   const [page, setPage] = useState(1);
-  const [filterOpen, setFilterOpen] = useState(false); // ===== DEFAULT CLOSED =====
+  const [filterOpen, setFilterOpen] = useState(false);
   const [filterCategory, setFilterCategory] = useState('outlet');
   const [filterDraft, setFilterDraft] = useState({ ...EMPTY_FILTER });
   const [activeFilter, setActiveFilter] = useState({ ...EMPTY_FILTER });
+
+  // ===== EDIT STATE =====
+  const [editDialogOpen, setEditDialogOpen] = useState(false);
+  const [editLoading, setEditLoading] = useState(false);
+  const [editForm, setEditForm] = useState(EMPTY_FORM);
+  const [editId, setEditId] = useState('');
+  const [editError, setEditError] = useState('');
+  const [editTotals, setEditTotals] = useState({ totalUHT: 0, totalBotolCair: 0, totalYogurt: 0, totalQty: 0 });
+  const [editSelectedFields, setEditSelectedFields] = useState({});
+  const [editTab, setEditTab] = useState('pengiriman');
+
+  // ===== ADD STATE =====
+  const [addDialogOpen, setAddDialogOpen] = useState(false);
+  const [addLoading, setAddLoading] = useState(false);
+  const [addForm, setAddForm] = useState(EMPTY_FORM);
+  const [addError, setAddError] = useState('');
+  const [addTotals, setAddTotals] = useState({ totalUHT: 0, totalBotolCair: 0, totalYogurt: 0, totalQty: 0 });
+
+  // ===== SCORECARD DETAIL =====
+  const [scoreDialogOpen, setScoreDialogOpen] = useState(false);
+  const [scoreData, setScoreData] = useState([]);
+  const [scoreTitle, setScoreTitle] = useState('');
+
+  // ===== EXPORT CONFIRMATION =====
+  const [confirmExportOpen, setConfirmExportOpen] = useState(false);
+  const [confirmExportInfo, setConfirmExportInfo] = useState({ count: 0, isFiltered: false });
 
   const [visibleKeys, setVisibleKeys] = useState(() => {
     try {
@@ -190,26 +209,6 @@ export default function POKirim() {
   const [columnAnchor, setColumnAnchor] = useState(null);
   const [columnSearch, setColumnSearch] = useState('');
   const columnOpen = Boolean(columnAnchor);
-
-  // ===== EDIT STATE =====
-  const [editDialogOpen, setEditDialogOpen] = useState(false);
-  const [editLoading, setEditLoading] = useState(false);
-  const [editForm, setEditForm] = useState(EMPTY_FORM);
-  const [editId, setEditId] = useState('');
-  const [editError, setEditError] = useState('');
-  const [editTotals, setEditTotals] = useState({ totalUHT: 0, totalBotolCair: 0, totalYogurt: 0, totalQty: 0 });
-
-  // ===== ADD STATE =====
-  const [addDialogOpen, setAddDialogOpen] = useState(false);
-  const [addLoading, setAddLoading] = useState(false);
-  const [addForm, setAddForm] = useState(EMPTY_FORM);
-  const [addError, setAddError] = useState('');
-  const [addTotals, setAddTotals] = useState({ totalUHT: 0, totalBotolCair: 0, totalYogurt: 0, totalQty: 0 });
-
-  // ===== SCORECARD DETAIL STATE =====
-  const [scoreDialogOpen, setScoreDialogOpen] = useState(false);
-  const [scoreData, setScoreData] = useState([]);
-  const [scoreTitle, setScoreTitle] = useState('');
 
   useEffect(() => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(visibleKeys)); } catch { /* ignore */ } }, [visibleKeys]);
 
@@ -256,7 +255,7 @@ export default function POKirim() {
     return map;
   }, [poOrderData]);
 
-  // ===== MERGED DATA + SERVICE LEVEL + SISA HARI =====
+  // ===== MERGED DATA =====
   const mergedData = useMemo(() => {
     const today = new Date(); today.setHours(0, 0, 0, 0);
     return poKirimData.map(k => {
@@ -289,25 +288,13 @@ export default function POKirim() {
     }).sort((a, b) => (parseTanggalSafe(b.tanggalPODatang)?.getTime() || 0) - (parseTanggalSafe(a.tanggalPODatang)?.getTime() || 0));
   }, [poKirimData, poOrderMap]);
 
-  // ===== FILTER =====
   const handleFilterChange = useCallback((field, value) => { setFilterDraft(prev => ({ ...prev, [field]: value })); }, []);
-
-  const handleApplyFilter = useCallback(() => {
-    const finalFilter = { ...filterDraft };
-    if (finalFilter.tanggalDari) { const d = parseTanggalSafe(finalFilter.tanggalDari); if (d) finalFilter.tanggalDari = formatTanggal(d); }
-    if (finalFilter.tanggalSampai) { const d = parseTanggalSafe(finalFilter.tanggalSampai); if (d) finalFilter.tanggalSampai = formatTanggal(d); }
-    setActiveFilter(finalFilter); setPage(1);
-    toast.success('Filter diterapkan!');
-  }, [filterDraft]);
-
-  const handleResetFilter = useCallback(() => {
-    setFilterDraft({ ...EMPTY_FILTER }); setActiveFilter({ ...EMPTY_FILTER }); setPage(1);
-    toast.success('Filter direset');
-  }, []);
+  const handleApplyFilter = useCallback(() => { setActiveFilter({ ...filterDraft }); setPage(1); toast.success('✅ Filter diterapkan!'); }, [filterDraft]);
+  const handleResetFilter = useCallback(() => { setFilterDraft({ ...EMPTY_FILTER }); setActiveFilter({ ...EMPTY_FILTER }); setPage(1); toast('🔄 Filter direset', { icon: '🔄' }); }, []);
 
   const activeFilterCount = useMemo(() =>
     Object.values(activeFilter).filter(v => v !== '' && v !== null && v !== undefined).length,
-    [activeFilter]);
+  [activeFilter]);
 
   const categoryFilterCount = useMemo(() => {
     const counts = {};
@@ -361,7 +348,7 @@ export default function POKirim() {
     return { total, sudahKompensasi, belumKompensasi, sisa1630, sisa815, sisa7, avgSL, totalNominal };
   }, [filteredData]);
 
-  // ===== SCORECARD KLIK → DIALOG DETAIL =====
+  // ===== SCORECARD CLICK =====
   const openScoreDetail = (type) => {
     let data = []; let title = '';
     if (type === 'total') { data = filteredData; title = 'Detail Semua PO Terkirim'; }
@@ -442,7 +429,7 @@ export default function POKirim() {
         useridKompensator: addForm.kompensasiDiberikan ? (currentUser?.userid || '') : '',
         createdAt: now.toISOString(),
       });
-      toast.success(`PO Kirim ${addForm.nomorPO} berhasil ditambahkan!`);
+      toast.success(`✅ PO Kirim ${addForm.nomorPO} berhasil ditambahkan!`);
       setAddDialogOpen(false); setAddForm(EMPTY_FORM);
     } catch (err) { setAddError('Gagal menyimpan: ' + err.message); }
     finally { setAddLoading(false); }
@@ -453,28 +440,69 @@ export default function POKirim() {
     if (isViewer) { toast.error('Viewer tidak memiliki akses mengedit data.'); return; }
     setEditId(row.id); setEditForm({ ...EMPTY_FORM, ...row });
     setEditTotals(calculateAllTotalsKirim(row));
+    const allFields = {};
+    [...EDIT_KIRIM_FIELDS, ...EDIT_KOMPENSASI_FIELDS].forEach(f => { allFields[f.key] = false; });
+    allFields.kompensasiDiberikan = true;
+    setEditSelectedFields(allFields);
+    setEditTab('pengiriman');
     setEditError(''); setEditDialogOpen(true);
   };
 
+  const toggleEditField = (fieldKey) => {
+    setEditSelectedFields(prev => ({ ...prev, [fieldKey]: !prev[fieldKey] }));
+  };
+
+  const selectAllFieldsInTab = (tabKey) => {
+    const fields = tabKey === 'pengiriman' ? EDIT_KIRIM_FIELDS : EDIT_KOMPENSASI_FIELDS;
+    const newSelected = { ...editSelectedFields };
+    fields.forEach(f => { newSelected[f.key] = true; });
+    if (tabKey === 'kompensasi') newSelected.kompensasiDiberikan = true;
+    setEditSelectedFields(newSelected);
+  };
+
+  const clearAllFieldsInTab = (tabKey) => {
+    const fields = tabKey === 'pengiriman' ? EDIT_KIRIM_FIELDS : EDIT_KOMPENSASI_FIELDS;
+    const newSelected = { ...editSelectedFields };
+    fields.forEach(f => { newSelected[f.key] = false; });
+    setEditSelectedFields(newSelected);
+  };
+
   const handleSaveEdit = async () => {
-    setEditError('');
-    if (!editForm.nomorPO || !editForm.namaSekolah || !editForm.namaKantin || !editForm.tanggalPODatang) {
-      setEditError('Nomor PO, Sekolah, Kantin, dan Tgl PO Datang wajib diisi!'); return;
+    const selectedCount = Object.values(editSelectedFields).filter(Boolean).length;
+    if (selectedCount === 0) {
+      setEditError('Pilih minimal 1 kolom untuk diupdate!');
+      return;
     }
+    const currentUser = getCurrentUser();
     setEditLoading(true);
     try {
-      const totals = calculateAllTotalsKirim(editForm);
-      const payload = {
-        ...editForm, ...totals,
-        updatedAt: new Date().toISOString(),
-        updatedBy: currentUser?.nama || '',
-      };
-      if (editForm.kompensasiDiberikan) {
+      const kirimKeys = EDIT_KIRIM_FIELDS.map(f => f.key);
+      const kompensasiKeys = EDIT_KOMPENSASI_FIELDS.map(f => f.key);
+      const payload = {};
+      Object.keys(editSelectedFields).forEach(key => {
+        if (!editSelectedFields[key]) return;
+        const val = editForm[key];
+        if (kirimKeys.includes(key)) {
+          payload[key] = (key === 'nominalInvoice' || key.startsWith('total') || key.startsWith('uht') || key.startsWith('botol') || key.startsWith('yogurt') || key === 'jumlahKompensasi') ? Number(val) || 0 : val;
+        } else if (kompensasiKeys.includes(key)) {
+          payload[key] = key === 'jumlahKompensasi' ? Number(val) || 0 : val;
+        } else if (key === 'kompensasiDiberikan') {
+          payload.kompensasiDiberikan = !!val;
+        }
+      });
+      const qtyKeys = EDIT_KIRIM_FIELDS.filter(f => f.group === 'qty').map(f => f.key);
+      if (qtyKeys.some(k => editSelectedFields[k])) {
+        const merged = { ...editForm, ...payload };
+        const totals = calculateAllTotalsKirim(merged);
+        Object.assign(payload, totals);
+      }
+      if (payload.kompensasiDiberikan !== undefined || kompensasiKeys.some(k => editSelectedFields[k])) {
         payload.namaKompensator = currentUser?.nama || '';
         payload.useridKompensator = currentUser?.userid || '';
       }
+      payload.updatedAt = new Date().toISOString();
       await update(ref(db, `po_kirim_data/${editId}`), payload);
-      toast.success(`PO Kirim ${editForm.nomorPO} berhasil diupdate!`);
+      toast.success(`✅ PO Kirim ${editForm.nomorPO} berhasil diupdate!`);
       setEditDialogOpen(false);
     } catch (err) { setEditError('Gagal mengupdate: ' + err.message); }
     finally { setEditLoading(false); }
@@ -483,7 +511,7 @@ export default function POKirim() {
   const handleDelete = async (id) => {
     if (isViewer) { toast.error('Viewer tidak memiliki akses menghapus data.'); return; }
     if (window.confirm('Yakin ingin menghapus data pengiriman ini?')) {
-      try { await remove(ref(db, `po_kirim_data/${id}`)); toast.success('Data berhasil dihapus!'); } catch { toast.error('Gagal menghapus data.'); }
+      try { await remove(ref(db, `po_kirim_data/${id}`)); toast.success('🗑️ Data berhasil dihapus!'); } catch { toast.error('Gagal menghapus data.'); }
     }
   };
 
@@ -495,7 +523,7 @@ export default function POKirim() {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Template PO Kirim');
     saveAs(new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/octet-stream' }), 'Template_PO_Kirim_Indomilk.xlsx');
-    toast.success('Template berhasil di-download!');
+    toast.success('📄 Template berhasil di-download!');
   };
 
   const handleFileSelect = (e) => {
@@ -537,16 +565,22 @@ export default function POKirim() {
         await set(push(kirimRef), { ...previewData[i], namaCreatorKirim: currentUser?.nama || '', useridCreatorKirim: currentUser?.userid || '', createdAt: new Date().toISOString() });
         setUploadProgress(Math.round(((i + 1) / previewData.length) * 100));
       }
-      toast.success(`${previewData.length} data PO Kirim berhasil disimpan!`);
+      toast.success(`✅ ${previewData.length} data PO Kirim berhasil disimpan!`);
       setUploadDialogOpen(false); setPreviewData([]); setPage(1);
     } catch (err) { setUploadError('Gagal menyimpan: ' + err.message); }
     finally { setUploading(false); }
   };
 
-  // ===== EXPORT: mengikuti filter + dd/mm/yyyy + QTY ORDER & TERKIRIM =====
-  const handleExport = () => {
+  // ===== EXPORT DENGAN KONFIRMASI + ANIMASI + QTY ORDER/TERKIRIM =====
+  const triggerExport = () => {
     const dataToExport = filteredData;
-    if (dataToExport.length === 0) { toast.error('Tidak ada data untuk di-export.'); return; }
+    if (dataToExport.length === 0) { toast.error('❌ Tidak ada data untuk di-export.'); return; }
+    setConfirmExportInfo({ count: dataToExport.length, isFiltered: activeFilterCount > 0 });
+    setConfirmExportOpen(true);
+  };
+
+  const executeExport = async () => {
+    setConfirmExportOpen(false);
 
     const headers = [
       ...PO_KIRIM_COLUMNS.map(c => c.excel),
@@ -556,7 +590,7 @@ export default function POKirim() {
       'STATUS SERVICE LEVEL'
     ];
 
-    const rows = dataToExport.map(d => {
+    const rows = filteredData.map(d => {
       const row = PO_KIRIM_COLUMNS.map(col => {
         const value = d[col.key];
         const isDateColumn = col.type === 'date' || col.type === 'datetime' || /tanggal|tgl/i.test(`${col.key} ${col.excel || col.label || ''}`);
@@ -577,7 +611,6 @@ export default function POKirim() {
     const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
     ws['!cols'] = headers.map(h => ({ wch: Math.max(14, String(h).length + 2) }));
 
-    // Pastikan kolom tanggal ditulis sebagai teks dd/mm/yyyy, bukan angka serial Excel.
     PO_KIRIM_COLUMNS.forEach((col, c) => {
       const isDateColumn = col.type === 'date' || col.type === 'datetime' || /tanggal|tgl/i.test(`${col.key} ${col.excel || col.label || ''}`);
       if (!isDateColumn) return;
@@ -587,7 +620,6 @@ export default function POKirim() {
       }
     });
 
-    // Force angka untuk kolom qty & SL
     const baseLen = PO_KIRIM_COLUMNS.length;
     for (let r = 1; r <= rows.length; r++) {
       for (let c = baseLen; c < headers.length - 1; c++) {
@@ -600,7 +632,7 @@ export default function POKirim() {
     XLSX.utils.book_append_sheet(wb, ws, 'PO Kirim');
     const filterSuffix = activeFilterCount > 0 ? '_Filtered' : '';
     saveAs(new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/octet-stream' }), `PO_Kirim${filterSuffix}_${new Date().toISOString().split('T')[0]}.xlsx`);
-    toast.success(`Berhasil export ${dataToExport.length} data PO Kirim!${activeFilterCount > 0 ? ' (sesuai filter)' : ''}`);
+    toast.success(`✅ Berhasil export ${filteredData.length} data PO Kirim!${activeFilterCount > 0 ? ' (sesuai filter)' : ''}`);
   };
 
   const formatDate = (dateStr) => { if (dateStr === null || dateStr === undefined || dateStr === '') return '-'; return toDMY(dateStr) || '-'; };
@@ -666,7 +698,7 @@ export default function POKirim() {
       case 'tahun':
         return <FormControl fullWidth size="small"><Select value={filterDraft.tahun} onChange={(e) => handleFilterChange('tahun', e.target.value)} displayEmpty sx={{ fontSize: '0.82rem', borderRadius: 999 }}><MenuItem value="" disabled><Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}><Calendar size={14} color="#9ca3af" /> Tahun</Box></MenuItem>{[2024, 2025, 2026, 2027].map(y => <MenuItem key={y} value={y}>{y}</MenuItem>)}</Select></FormControl>;
       case 'bulan':
-        return <FormControl fullWidth size="small"><Select value={filterDraft.bulan} onChange={(e) => handleFilterChange('bulan', e.target.value)} displayEmpty sx={{ fontSize: '0.82rem', borderRadius: 999 }}><MenuItem value="" disabled><Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}><CalendarDays size={14} color="#9ca3af" /> Bulan</Box></MenuItem>{['JANUARI', 'FEBRUARI', 'MARET', 'APRIL', 'MEI', 'JUNI', 'JULI', 'AGUSTUS', 'SEPTEMBER', 'OKTOBER', 'NOVEMBER', 'DESEMBER'].map(m => <MenuItem key={m} value={m}>{m}</MenuItem>)}</Select></FormControl>;
+        return <FormControl fullWidth size="small"><Select value={filterDraft.bulan} onChange={(e) => handleFilterChange('bulan', e.target.value)} displayEmpty sx={{ fontSize: '0.82rem', borderRadius: 999 }}><MenuItem value="" disabled><Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}><CalendarDays size={14} color="#9ca3af" /> Bulan</Box></MenuItem>{['JANUARI','FEBRUARI','MARET','APRIL','MEI','JUNI','JULI','AGUSTUS','SEPTEMBER','OKTOBER','NOVEMBER','DESEMBER'].map(m => <MenuItem key={m} value={m}>{m}</MenuItem>)}</Select></FormControl>;
       case 'tanggalDari':
         return <TextField fullWidth size="small" type="date" value={toISOInput(filterDraft.tanggalDari)} onChange={(e) => handleFilterChange('tanggalDari', e.target.value)} slotProps={{ inputLabel: { shrink: true }, input: { startAdornment: (<InputAdornment position="start"><Clock size={15} color="#9ca3af" /></InputAdornment>) } }} sx={fieldStyle} />;
       case 'tanggalSampai':
@@ -684,7 +716,6 @@ export default function POKirim() {
       </DialogTitle>
       <DialogContent dividers sx={{ maxHeight: 600, overflow: 'auto' }}>
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-
         <Typography component="div" sx={{ fontWeight: 700, fontSize: '0.9rem', color: '#3b82f6', mb: 1.5, mt: 1 }}><FileText size={16} /> Informasi Pengiriman</Typography>
         <Grid container spacing={1.5}>
           <Grid size={{ xs: 12, sm: 6 }}><TextField fullWidth size="small" label="Nomor PO *" value={form.nomorPO} onChange={(e) => onFormChange('nomorPO', e.target.value)} required sx={formFieldStyle} /></Grid>
@@ -706,40 +737,27 @@ export default function POKirim() {
           <Grid size={{ xs: 12, sm: 6 }}><TextField fullWidth size="small" label="Role" value={form.role} disabled sx={formFieldStyle} /></Grid>
           <Grid size={{ xs: 12, sm: 6 }}><TextField fullWidth size="small" label="Area" value={form.area} onChange={(e) => onFormChange('area', e.target.value)} sx={formFieldStyle} /></Grid>
         </Grid>
-
         <Typography component="div" sx={{ fontWeight: 700, fontSize: '0.9rem', color: '#10b981', mb: 1.5, mt: 3 }}><Package size={16} /> Qty Terkirim UHT</Typography>
         <Grid container spacing={1.5}>
           {['uhtCokelat', 'uhtCokelatLess', 'uhtStroberi', 'uhtVanila', 'uhtFullCream'].map(key => (
-            <Grid size={{ xs: 12, sm: 6, md: 4 }} key={key}>
-              <TextField fullWidth size="small" type="number" label={PO_KIRIM_COLUMNS.find(c => c.key === key)?.label || key}
-                value={form[key] || 0} onChange={(e) => onFormChange(key, Number(e.target.value) || 0)} inputProps={{ min: 0 }} sx={formFieldStyle} />
-            </Grid>
+            <Grid size={{ xs: 12, sm: 6, md: 4 }} key={key}><TextField fullWidth size="small" type="number" label={PO_KIRIM_COLUMNS.find(c => c.key === key)?.label || key} value={form[key] || 0} onChange={(e) => onFormChange(key, Number(e.target.value) || 0)} inputProps={{ min: 0 }} sx={formFieldStyle} /></Grid>
           ))}
           <Grid size={12}><Paper sx={{ p: 1.5, bgcolor: '#f0fdf4', borderRadius: 2, border: '1px solid #bbf7d0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><Typography sx={{ fontSize: '0.85rem', fontWeight: 600, color: '#065f46' }}>Total UHT:</Typography><Typography sx={{ fontSize: '1.1rem', fontWeight: 700, color: '#10b981' }}>{totals.totalUHT}</Typography></Paper></Grid>
         </Grid>
-
         <Typography component="div" sx={{ fontWeight: 700, fontSize: '0.9rem', color: '#3b82f6', mb: 1.5, mt: 3 }}><Package size={16} /> Qty Terkirim Botol Cair</Typography>
         <Grid container spacing={1.5}>
           {['botolStroberi', 'botolCokelat', 'botolMelon'].map(key => (
-            <Grid size={{ xs: 12, sm: 6, md: 4 }} key={key}>
-              <TextField fullWidth size="small" type="number" label={PO_KIRIM_COLUMNS.find(c => c.key === key)?.label || key}
-                value={form[key] || 0} onChange={(e) => onFormChange(key, Number(e.target.value) || 0)} inputProps={{ min: 0 }} sx={formFieldStyle} />
-            </Grid>
+            <Grid size={{ xs: 12, sm: 6, md: 4 }} key={key}><TextField fullWidth size="small" type="number" label={PO_KIRIM_COLUMNS.find(c => c.key === key)?.label || key} value={form[key] || 0} onChange={(e) => onFormChange(key, Number(e.target.value) || 0)} inputProps={{ min: 0 }} sx={formFieldStyle} /></Grid>
           ))}
           <Grid size={12}><Paper sx={{ p: 1.5, bgcolor: '#eff6ff', borderRadius: 2, border: '1px solid #bfdbfe', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><Typography sx={{ fontSize: '0.85rem', fontWeight: 600, color: '#1e3a8a' }}>Total Botol Cair:</Typography><Typography sx={{ fontSize: '1.1rem', fontWeight: 700, color: '#3b82f6' }}>{totals.totalBotolCair}</Typography></Paper></Grid>
         </Grid>
-
         <Typography component="div" sx={{ fontWeight: 700, fontSize: '0.9rem', color: '#f59e0b', mb: 1.5, mt: 3 }}><Droplet size={16} /> Qty Terkirim Yogurt</Typography>
         <Grid container spacing={1.5}>
           {['yogurtOriginal', 'yogurtBlueberry', 'yogurtStrawberry'].map(key => (
-            <Grid size={{ xs: 12, sm: 6, md: 4 }} key={key}>
-              <TextField fullWidth size="small" type="number" label={PO_KIRIM_COLUMNS.find(c => c.key === key)?.label || key}
-                value={form[key] || 0} onChange={(e) => onFormChange(key, Number(e.target.value) || 0)} inputProps={{ min: 0 }} sx={formFieldStyle} />
-            </Grid>
+            <Grid size={{ xs: 12, sm: 6, md: 4 }} key={key}><TextField fullWidth size="small" type="number" label={PO_KIRIM_COLUMNS.find(c => c.key === key)?.label || key} value={form[key] || 0} onChange={(e) => onFormChange(key, Number(e.target.value) || 0)} inputProps={{ min: 0 }} sx={formFieldStyle} /></Grid>
           ))}
           <Grid size={12}><Paper sx={{ p: 1.5, bgcolor: '#fffbeb', borderRadius: 2, border: '1px solid #fde68a', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><Typography sx={{ fontSize: '0.85rem', fontWeight: 600, color: '#92400e' }}>Total Yogurt:</Typography><Typography sx={{ fontSize: '1.1rem', fontWeight: 700, color: '#f59e0b' }}>{totals.totalYogurt}</Typography></Paper></Grid>
         </Grid>
-
         <Typography component="div" sx={{ fontWeight: 700, fontSize: '1rem', color: '#8b5cf6', mb: 1.5, mt: 3 }}><TrendingUp size={16} /> Grand Total & Service Level</Typography>
         <Paper sx={{ p: 2, bgcolor: '#f5f3ff', borderRadius: 2, border: '2px solid #c4b5fd' }}>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
@@ -760,7 +778,6 @@ export default function POKirim() {
             );
           })()}
         </Paper>
-
         <Typography component="div" sx={{ fontWeight: 700, fontSize: '0.9rem', color: '#8b5cf6', mb: 1.5, mt: 3 }}><Upload size={16} /> Dokumentasi Pengiriman</Typography>
         {[
           { key: 'fotoSuratJalan', label: 'Foto Surat Jalan' },
@@ -769,7 +786,7 @@ export default function POKirim() {
           { key: 'fotoBarangPODiantar', label: 'Foto Barang PO Diantar' },
         ].map(item => (
           <Grid container spacing={1} key={item.key} sx={{ mb: 1.5 }}>
-            <Grid size={{ xs: 12 }}>
+            <Grid size={12}>
               <Typography sx={{ fontSize: '0.72rem', color: '#6b7280', mb: 0.5 }}>{item.label}</Typography>
               <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
                 <Button variant="outlined" size="small" component="label" startIcon={<FileText size={15} />} sx={{ borderRadius: 2, borderColor: '#d1d5db' }}>
@@ -788,10 +805,7 @@ export default function POKirim() {
             </Grid>
           </Grid>
         ))}
-
-        <Typography component="div" sx={{ fontWeight: 700, fontSize: '0.9rem', color: '#f97316', mb: 1.5, mt: 3, display: 'flex', alignItems: 'center', gap: 0.75 }}>
-          <Gift size={16} /> Kompensasi Kantin
-        </Typography>
+        <Typography component="div" sx={{ fontWeight: 700, fontSize: '0.9rem', color: '#f97316', mb: 1.5, mt: 3, display: 'flex', alignItems: 'center', gap: 0.75 }}><Gift size={16} /> Kompensasi Kantin</Typography>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
           <Checkbox checked={!!form.kompensasiDiberikan} onChange={(e) => onFormChange('kompensasiDiberikan', e.target.checked)} sx={{ color: '#10b981', '&.Mui-checked': { color: '#10b981' } }} />
           <Typography sx={{ fontSize: '0.85rem', fontWeight: 600 }}>Kompensasi Diberikan</Typography>
@@ -840,36 +854,107 @@ export default function POKirim() {
     </>
   );
 
+  const renderEditField = (field) => {
+    const isSelected = editSelectedFields[field.key];
+    const value = editForm[field.key];
+    const isDisabled = !isSelected;
+    const renderInput = () => {
+      if (field.type === 'select') {
+        return (
+          <FormControl fullWidth size="small">
+            <TextField select value={value} onChange={(e) => handleEditFormChange(field.key, e.target.value)} disabled={isDisabled}
+              sx={{ '& .MuiInputBase-root': { borderRadius: 2, bgcolor: isDisabled ? '#f3f4f6' : 'white' } }}
+              slotProps={{ select: { native: true } }}>
+              {field.options.map((opt, i) => <option key={i} value={opt}>{opt || '-- Pilih --'}</option>)}
+            </TextField>
+          </FormControl>
+        );
+      }
+      if (field.type === 'date') {
+        return <TextField fullWidth size="small" type="date" value={toISOInput(value)} onChange={(e) => handleEditFormChange(field.key, e.target.value)} disabled={isDisabled}
+          slotProps={{ inputLabel: { shrink: true } }}
+          sx={{ '& .MuiInputBase-root': { borderRadius: 2, bgcolor: isDisabled ? '#f3f4f6' : 'white' } }} />;
+      }
+      if (field.type === 'number') {
+        return <TextField fullWidth size="small" type="number" value={value} onChange={(e) => handleEditFormChange(field.key, e.target.value)} disabled={isDisabled}
+          inputProps={{ min: 0 }}
+          sx={{ '& .MuiInputBase-root': { borderRadius: 2, bgcolor: isDisabled ? '#f3f4f6' : 'white' } }} />;
+      }
+      return <TextField fullWidth size="small" value={value} onChange={(e) => handleEditFormChange(field.key, e.target.value)} disabled={isDisabled}
+        placeholder={field.key.startsWith('foto') ? 'https://...' : ''}
+        sx={{ '& .MuiInputBase-root': { borderRadius: 2, bgcolor: isDisabled ? '#f3f4f6' : 'white' } }} />;
+    };
+    return (
+      <Grid size={{ xs: 12, sm: 6 }} key={field.key}>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 0.5 }}>
+          <Checkbox checked={isSelected} onChange={() => toggleEditField(field.key)} size="small"
+            sx={{ p: 0.25, color: '#f59e0b', '&.Mui-checked': { color: '#f59e0b' } }} />
+          <Typography sx={{ fontSize: '0.75rem', fontWeight: 600, color: isSelected ? '#111827' : '#9ca3af' }}>{field.label}</Typography>
+        </Box>
+        {renderInput()}
+      </Grid>
+    );
+  };
+
   if (loading) {
-    return (<Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}><CircularProgress size={40} sx={{ color: '#3b82f6' }} /></Box>);
+    return (
+      <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
+        <Box sx={{ textAlign: 'center' }}>
+          <CircularProgress size={40} sx={{ color: '#3b82f6' }} />
+          <Typography sx={{ mt: 2, color: '#6b7280', fontSize: '0.85rem' }}>Memuat data PO Kirim...</Typography>
+        </Box>
+      </Box>
+    );
   }
 
   return (
     <Box sx={{ width: '100%', maxWidth: '100%' }}>
-      <Box sx={{ mb: 2 }}><Typography sx={{ fontSize: '0.78rem', color: '#6b7280' }}>Home &gt; <span style={{ color: '#111827', fontWeight: 500 }}>PO Kirim</span></Typography></Box>
+      <Box sx={{ mb: 2 }}>
+        <Typography sx={{ fontSize: '0.78rem', color: '#6b7280' }}>Home &gt; <span style={{ color: '#111827', fontWeight: 500 }}>PO Kirim</span></Typography>
+      </Box>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2.5, flexWrap: 'wrap', gap: 1.5 }}>
         <Box>
           <Typography variant="h4" sx={{ color: '#111827', display: 'flex', alignItems: 'center', gap: 1 }}>
             <Truck size={28} color="#3b82f6" /> PO Kirim & Service Level
           </Typography>
-          <Typography variant="body2" sx={{ color: '#6b7280', mt: 0.5 }}>Tracking pengiriman actual vs order + Service Level + Kompensasi</Typography>
+          <Typography variant="body2" sx={{ color: '#6b7280', mt: 0.5 }}>
+            Tracking pengiriman actual vs order + Service Level + Kompensasi
+          </Typography>
           {isViewer && (
-            <Chip icon={<Lock size={12} />} label="Mode Viewer (Read-Only)" size="small" sx={{ mt: 0.5, height: 22, fontSize: '0.7rem', fontWeight: 600, borderRadius: 999, bgcolor: '#fef3c7', color: '#92400e' }} />
+            <Chip icon={<Lock size={12} />} label="Mode Viewer (Read-Only)" size="small"
+              sx={{ mt: 0.5, height: 22, fontSize: '0.7rem', fontWeight: 600, borderRadius: 999, bgcolor: '#fef3c7', color: '#92400e' }} />
           )}
         </Box>
       </Box>
 
       {error && <Alert severity="error" sx={{ mb: 2, borderRadius: 2 }}>{error}</Alert>}
 
+      {/* ===== POPUP KONFIRMASI EXPORT ===== */}
+      <Dialog open={confirmExportOpen} onClose={() => setConfirmExportOpen(false)} maxWidth="xs" fullWidth PaperProps={{ sx: { borderRadius: 3, overflow: 'hidden' } }}>
+        <Box sx={{ p: 3, textAlign: 'center' }}>
+          <Box sx={{ width: 70, height: 70, borderRadius: '50%', bgcolor: '#eff6ff', display: 'flex', alignItems: 'center', justifyContent: 'center', mx: 'auto', mb: 2 }}>
+            <FileDown size={32} color="#3b82f6" />
+          </Box>
+          <Typography variant="h6" sx={{ fontWeight: 700, color: '#1e293b', mb: 1 }}>
+            {confirmExportInfo.count} data telah ditemukan
+          </Typography>
+          <Typography sx={{ fontSize: '0.85rem', color: '#6b7280', mb: 2 }}>
+            {confirmExportInfo.isFiltered ? 'Data sesuai filter aktif akan di-export.' : 'Semua data PO Kirim akan di-export.'}
+          </Typography>
+          <Box sx={{ display: 'flex', gap: 1, justifyContent: 'center' }}>
+            <Button variant="outlined" onClick={() => setConfirmExportOpen(false)} sx={{ borderRadius: 999, px: 3, borderColor: '#d1d5db', color: '#6b7280' }}>Batal</Button>
+            <Button variant="contained" onClick={executeExport} sx={{ borderRadius: 999, px: 3, bgcolor: '#3b82f6', '&:hover': { bgcolor: '#2563eb' } }}>Export</Button>
+          </Box>
+        </Box>
+      </Dialog>
+
       <Paper sx={{ p: 3, mb: 2, bgcolor: 'white', borderRadius: 2 }}>
         <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, mb: 2, flexWrap: 'wrap' }}>
           {canAddPO && (
             <Button variant="contained" size="small" startIcon={<Plus size={16} />} onClick={openAddDialog} sx={{ bgcolor: '#10b981', '&:hover': { bgcolor: '#059669' }, borderRadius: 999, px: 2 }}>Tambah PO Kirim</Button>
           )}
-          {!isViewer && (
-            <Button variant="outlined" size="small" startIcon={<Download size={15} />} onClick={handleDownloadTemplate} sx={{ borderColor: '#d1d5db', color: '#374151', borderRadius: 999, px: 2 }}>Template</Button>
-          )}
-          <Button variant="contained" size="small" startIcon={<FileDown size={15} />} onClick={handleExport} disabled={filteredData.length === 0} sx={{ bgcolor: '#10b981', color: 'white', '&:hover': { bgcolor: '#059669' }, borderRadius: 999, px: 2 }}>
+          <Button variant="outlined" size="small" startIcon={<Download size={15} />} onClick={handleDownloadTemplate} sx={{ borderColor: '#d1d5db', color: '#374151', borderRadius: 999, px: 2 }}>Template</Button>
+          <Button variant="contained" size="small" startIcon={<FileDown size={15} />} onClick={triggerExport} disabled={filteredData.length === 0} sx={{ bgcolor: '#10b981', color: 'white', '&:hover': { bgcolor: '#059669' }, borderRadius: 999, px: 2 }}>
             Export {activeFilterCount > 0 && `(${filteredData.length})`}
           </Button>
           {!isViewer && (
@@ -925,7 +1010,7 @@ export default function POKirim() {
         </Collapse>
       </Paper>
 
-      {/* ===== SCORECARDS (CLICKABLE) ===== */}
+      {/* SCORECARDS */}
       <Grid container spacing={2} sx={{ mb: 2.5 }}>
         {[
           { label: 'Total PO Terkirim', value: stats.total, color: '#3b82f6', icon: Truck, desc: 'Tgl Datang ≤ Today', type: 'total' },
@@ -955,7 +1040,7 @@ export default function POKirim() {
         })}
       </Grid>
 
-      {/* ===== TABLE ===== */}
+      {/* TABLE */}
       <Paper sx={{ overflow: 'hidden', width: '100%', border: '1px solid #e5e7eb', borderRadius: 2, bgcolor: 'white' }}>
         <TableContainer sx={{ maxHeight: 'calc(100vh - 380px)', overflowX: 'auto', overflowY: 'auto', '&::-webkit-scrollbar': { height: 8, width: 8 }, '&::-webkit-scrollbar-thumb': { background: '#cbd5e1', borderRadius: 8 } }}>
           <Table stickyHeader size="small" sx={{ width: '100%', tableLayout: 'auto', '& .MuiTableCell-root': { fontSize: '0.75rem', padding: '10px 14px', whiteSpace: 'nowrap', borderBottom: '1px solid #e5e7eb' } }}>
@@ -963,7 +1048,9 @@ export default function POKirim() {
               <TableRow>
                 <TableCell sx={{ bgcolor: '#f9fafb', fontWeight: 600, fontSize: '0.78rem', color: '#374151', position: 'sticky', left: 0, zIndex: 4, minWidth: 50, textAlign: 'center' }}>No</TableCell>
                 {visibleColumns.map((col) => (
-                  <TableCell key={col.key} sx={{ bgcolor: '#f9fafb', fontWeight: 600, fontSize: '0.78rem', color: '#374151', padding: '10px 14px', minWidth: colMinWidth(col), whiteSpace: 'normal', lineHeight: 1.3 }}>{col.label} <SortIcon /></TableCell>
+                  <TableCell key={col.key} sx={{ bgcolor: '#f9fafb', fontWeight: 600, fontSize: '0.78rem', color: '#374151', padding: '10px 14px', minWidth: colMinWidth(col), whiteSpace: 'normal', lineHeight: 1.3 }}>
+                    {col.label} <SortIcon />
+                  </TableCell>
                 ))}
                 <TableCell sx={{ bgcolor: '#f9fafb', fontWeight: 600, fontSize: '0.78rem', color: '#374151', textAlign: 'center', minWidth: 130 }}>Service Level</TableCell>
                 <TableCell sx={{ bgcolor: '#f9fafb', fontWeight: 600, fontSize: '0.78rem', color: '#374151', textAlign: 'center', position: 'sticky', right: 0, zIndex: 4, minWidth: isViewer ? 60 : 110 }}>Aksi</TableCell>
@@ -973,7 +1060,9 @@ export default function POKirim() {
               {paginatedData.length > 0 ? paginatedData.map((d, idx) => (
                 <TableRow key={d.id} hover sx={{ '&:hover': { bgcolor: '#f9fafb' } }}>
                   <TableCell sx={{ position: 'sticky', left: 0, zIndex: 2, background: 'white', fontWeight: 600, color: '#6b7280', textAlign: 'center' }}>{(page - 1) * ROWS_PER_PAGE + idx + 1}</TableCell>
-                  {visibleColumns.map((col) => (<TableCell key={col.key}>{renderCellValue(col, d[col.key], d)}</TableCell>))}
+                  {visibleColumns.map((col) => (
+                    <TableCell key={col.key}>{renderCellValue(col, d[col.key], d)}</TableCell>
+                  ))}
                   <TableCell align="center">
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                       <Box sx={{ flex: 1, height: 8, bgcolor: '#e5e7eb', borderRadius: 4, overflow: 'hidden', minWidth: 50 }}>
@@ -1012,7 +1101,7 @@ export default function POKirim() {
         </Typography>
       </Box>
 
-      {/* ===== DIALOG DETAIL SCORECARD ===== */}
+      {/* DIALOG DETAIL SCORECARD */}
       <Dialog open={scoreDialogOpen} onClose={() => setScoreDialogOpen(false)} maxWidth="lg" fullWidth>
         <DialogTitle sx={{ bgcolor: '#3b82f6', color: 'white', fontWeight: 700, display: 'flex', justifyContent: 'space-between', alignItems: 'center', py: 1.5 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}><Eye size={20} /> {scoreTitle} ({scoreData.length})</Box>
@@ -1024,7 +1113,7 @@ export default function POKirim() {
               Rincian PO sesuai filter aktif, termasuk perbandingan jumlah order dan jumlah terkirim untuk setiap kategori produk.
             </Typography>
           </Box>
-          <TableContainer sx={{ maxHeight: 480, overflowX: 'auto' }}>
+          <TableContainer sx={{ maxHeight: 480 }}>
             <Table size="small" stickyHeader>
               <TableHead>
                 <TableRow>
@@ -1068,17 +1157,70 @@ export default function POKirim() {
         </DialogActions>
       </Dialog>
 
-      {/* ===== DIALOG ADD ===== */}
+      {/* DIALOG ADD */}
       <Dialog open={addDialogOpen} onClose={() => !addLoading && setAddDialogOpen(false)} maxWidth="md" fullWidth>
         {renderFormSection(addForm, handleAddFormChange, addTotals, setAddForm, addError, addLoading, handleSaveAdd, () => setAddDialogOpen(false), 'Tambah PO Kirim', daftarPersonil)}
       </Dialog>
 
-      {/* ===== DIALOG EDIT ===== */}
+      {/* DIALOG EDIT */}
       <Dialog open={editDialogOpen} onClose={() => !editLoading && setEditDialogOpen(false)} maxWidth="md" fullWidth>
-        {renderFormSection(editForm, handleEditFormChange, editTotals, setEditForm, editError, editLoading, handleSaveEdit, () => setEditDialogOpen(false), 'Edit PO Kirim', daftarPersonil)}
+        <DialogTitle sx={{ bgcolor: '#f59e0b', color: 'white', fontWeight: 700, display: 'flex', justifyContent: 'space-between', alignItems: 'center', py: 1.5 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}><Edit size={20} /> Edit Data Kirim & Kompensasi</Box>
+          <IconButton size="small" onClick={() => setEditDialogOpen(false)} sx={{ color: 'white' }}><X size={20} /></IconButton>
+        </DialogTitle>
+        <DialogContent dividers>
+          {editError && <Alert severity="error" sx={{ mb: 2 }}>{editError}</Alert>}
+          <Box sx={{ p: 1.5, bgcolor: '#f9fafb', borderRadius: 2, mb: 2 }}>
+            <Typography sx={{ fontSize: '0.78rem', fontWeight: 600, color: '#111827' }}>{editForm.nomorPO || '-'} - {editForm.namaSekolah || '-'}</Typography>
+            <Typography sx={{ fontSize: '0.72rem', color: '#6b7280' }}>{editForm.namaKantin || '-'} | {editForm.area || '-'}</Typography>
+          </Box>
+          <Alert severity="info" sx={{ mb: 2, fontSize: '0.78rem' }}>
+            <strong>Cara Edit:</strong> Centang kolom yang ingin diupdate. Total Qty akan dihitung ulang otomatis.
+          </Alert>
+          <Box sx={{ display: 'flex', gap: 0.5, mb: 2, borderBottom: '1px solid #e5e7eb', pb: 1, flexWrap: 'wrap' }}>
+            <Button onClick={() => setEditTab('pengiriman')} size="small"
+              sx={{ borderRadius: 2, bgcolor: editTab === 'pengiriman' ? '#3b82f6' : '#f3f4f6', color: editTab === 'pengiriman' ? 'white' : '#374151', fontWeight: 600, fontSize: '0.78rem', '&:hover': { bgcolor: editTab === 'pengiriman' ? '#2563eb' : '#e5e7eb' } }}>
+              Data Pengiriman
+            </Button>
+            <Button onClick={() => setEditTab('kompensasi')} size="small"
+              sx={{ borderRadius: 2, bgcolor: editTab === 'kompensasi' ? '#f97316' : '#f3f4f6', color: editTab === 'kompensasi' ? 'white' : '#374151', fontWeight: 600, fontSize: '0.78rem', '&:hover': { bgcolor: editTab === 'kompensasi' ? '#ea580c' : '#e5e7eb' } }}>
+              Data Kompensasi
+            </Button>
+            <Box sx={{ ml: 'auto', display: 'flex', gap: 0.5 }}>
+              <Button size="small" variant="text" onClick={() => selectAllFieldsInTab(editTab)} sx={{ fontSize: '0.7rem', color: '#00796B', px: 1 }}>Centang Semua</Button>
+              <Button size="small" variant="text" onClick={() => clearAllFieldsInTab(editTab)} sx={{ fontSize: '0.7rem', color: '#dc2626', px: 1 }}>Hapus Semua</Button>
+            </Box>
+          </Box>
+          {editTab === 'pengiriman' && (
+            <Grid container spacing={1.5}>
+              {EDIT_KIRIM_FIELDS.map(renderEditField)}
+            </Grid>
+          )}
+          {editTab === 'kompensasi' && (
+            <>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+                <Checkbox checked={editForm.kompensasiDiberikan}
+                  onChange={(e) => handleEditFormChange('kompensasiDiberikan', e.target.checked)}
+                  sx={{ color: '#10b981', '&.Mui-checked': { color: '#10b981' } }} />
+                <Typography sx={{ fontSize: '0.85rem', fontWeight: 600 }}>Kompensasi Diberikan ke Kantin</Typography>
+              </Box>
+              <Grid container spacing={1.5}>
+                {EDIT_KOMPENSASI_FIELDS.map(renderEditField)}
+              </Grid>
+            </>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ p: 1.5, bgcolor: '#f9fafb' }}>
+          <Button onClick={() => setEditDialogOpen(false)} disabled={editLoading} sx={{ borderRadius: 999, color: '#6b7280' }}>Batal</Button>
+          <Button variant="contained" onClick={handleSaveEdit} disabled={editLoading}
+            startIcon={editLoading ? <CircularProgress size={16} /> : <Save size={16} />}
+            sx={{ bgcolor: '#f59e0b', '&:hover': { bgcolor: '#d97706' }, borderRadius: 999, px: 2.5 }}>
+            {editLoading ? 'Menyimpan...' : `Simpan (${Object.values(editSelectedFields).filter(Boolean).length} kolom)`}
+          </Button>
+        </DialogActions>
       </Dialog>
 
-      {/* ===== DIALOG UPLOAD ===== */}
+      {/* DIALOG UPLOAD */}
       <Dialog open={uploadDialogOpen} onClose={() => !uploading && setUploadDialogOpen(false)} maxWidth="md" fullWidth>
         <DialogTitle sx={{ bgcolor: '#3b82f6', color: 'white', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 1 }}><CloudUpload size={20} /> Upload Data Pengiriman</DialogTitle>
         <DialogContent dividers>
@@ -1128,7 +1270,7 @@ export default function POKirim() {
         <DialogActions sx={{ p: 1.5, bgcolor: '#f9fafb' }}><Button onClick={() => setUploadDialogOpen(false)} disabled={uploading} sx={{ borderRadius: 999 }}>Batal</Button>{previewData.length > 0 && !uploading && <Button variant="contained" onClick={handleSaveToFirebase} startIcon={<Check size={16} />} sx={{ bgcolor: '#3b82f6', '&:hover': { bgcolor: '#2563eb' }, borderRadius: 999 }}>Simpan {previewData.length} Data</Button>}</DialogActions>
       </Dialog>
 
-      {/* ===== DIALOG DETAIL ===== */}
+      {/* DIALOG DETAIL */}
       <Dialog open={detailOpen} onClose={() => setDetailOpen(false)} maxWidth="md" fullWidth>
         <DialogTitle sx={{ bgcolor: '#3b82f6', color: 'white', fontWeight: 600, display: 'flex', justifyContent: 'space-between', alignItems: 'center', py: 1.5 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}><Truck size={20} /> Detail Pengiriman</Box>
@@ -1138,8 +1280,9 @@ export default function POKirim() {
           {selectedRow && (
             <Box sx={{ p: 2 }}>
               <Typography sx={{ fontWeight: 700, fontSize: '1rem', color: '#111827', mb: 0.5 }}>{selectedRow.nomorPO || '-'}</Typography>
-              <Typography sx={{ fontSize: '0.82rem', color: '#6b7280', mb: 2 }}>{selectedRow.namaSekolah} - {selectedRow.namaKantin} | {selectedRow.area}</Typography>
-
+              <Typography sx={{ fontSize: '0.82rem', color: '#6b7280', mb: 2 }}>
+                {selectedRow.namaSekolah} - {selectedRow.namaKantin} | {selectedRow.area}
+              </Typography>
               <Typography sx={{ fontWeight: 700, fontSize: '0.85rem', color: '#3b82f6', mb: 1, mt: 2 }}>Informasi Pengiriman</Typography>
               <Grid container spacing={1.5}>
                 <Grid size={{ xs: 12, sm: 6 }}><Typography sx={{ fontSize: '0.72rem', color: '#9ca3af' }}>Tgl PO Datang</Typography><Typography sx={{ fontSize: '0.85rem', fontWeight: 500 }}>{formatDate(selectedRow.tanggalPODatang)}</Typography></Grid>
@@ -1149,7 +1292,6 @@ export default function POKirim() {
                 <Grid size={{ xs: 12, sm: 6 }}><Typography sx={{ fontSize: '0.72rem', color: '#9ca3af' }}>Sisa Hari</Typography><Typography sx={{ fontSize: '0.85rem', fontWeight: 700, color: selectedRow.sisaHari === null ? '#9ca3af' : selectedRow.sisaHari <= 7 ? '#ef4444' : selectedRow.sisaHari <= 15 ? '#f59e0b' : '#10b981' }}>{selectedRow.sisaHari === null ? '-' : `${selectedRow.sisaHari} hari`}</Typography></Grid>
                 <Grid size={{ xs: 12, sm: 6 }}><Typography sx={{ fontSize: '0.72rem', color: '#9ca3af' }}>Pencatat</Typography><Typography sx={{ fontSize: '0.85rem', fontWeight: 500 }}>{selectedRow.namaCreatorKirim || '-'} ({selectedRow.useridCreatorKirim || '-'})</Typography></Grid>
               </Grid>
-
               <Typography sx={{ fontWeight: 700, fontSize: '0.85rem', color: '#10b981', mb: 1, mt: 3 }}><TrendingUp size={16} /> Perbandingan Qty Order vs Terkirim</Typography>
               <Paper sx={{ p: 2, bgcolor: '#f9fafb', borderRadius: 2, border: '1px solid #e5e7eb' }}>
                 <Table size="small">
@@ -1187,12 +1329,11 @@ export default function POKirim() {
                   </TableBody>
                 </Table>
               </Paper>
-
               <Typography sx={{ fontWeight: 700, fontSize: '0.85rem', color: '#f97316', mb: 1, mt: 3, display: 'flex', alignItems: 'center', gap: 0.5 }}><Gift size={16} /> Kompensasi Kantin</Typography>
               <Paper sx={{ p: 2, bgcolor: selectedRow.kompensasiDiberikan ? '#f0fdf4' : '#fef3c7', border: `1px solid ${selectedRow.kompensasiDiberikan ? '#bbf7d0' : '#fde68a'}`, borderRadius: 2 }}>
                 <Grid container spacing={1.5}>
                   <Grid size={{ xs: 12, sm: 6 }}><Typography sx={{ fontSize: '0.72rem', color: '#6b7280' }}>Status</Typography><Chip label={selectedRow.kompensasiDiberikan ? 'Sudah Diberikan' : 'Belum Diberikan'} size="small" color={selectedRow.kompensasiDiberikan ? 'success' : 'warning'} sx={{ mt: 0.5, height: 24, fontWeight: 600, borderRadius: 999 }} /></Grid>
-                  <Grid size={{ xs: 12, sm: 6 }}><Typography sx={{ fontSize: '0.72rem', color: '#6b7280' }}>Pemberi Kompensasi</Typography><Typography sx={{ fontSize: '0.85rem', fontWeight: 600 }}>{selectedRow.namaKompensator || '-'}</Typography></Grid>
+                  <Grid size={{ xs: 12, sm: 6 }}><Typography sx={{ fontSize: '0.72rem', color: '#6b7280' }}>Pemberi Kompensasi</Typography><Typography sx={{ fontSize: '0.85rem', fontWeight: 600 }}>{selectedRow.namaKompensator || '-'}</Typography><Typography sx={{ fontSize: '0.72rem', color: '#6b7280' }}>ID: {selectedRow.useridKompensator || '-'}</Typography></Grid>
                   <Grid size={{ xs: 12, sm: 6 }}><Typography sx={{ fontSize: '0.72rem', color: '#6b7280' }}>Jenis</Typography><Typography sx={{ fontSize: '0.85rem', fontWeight: 600 }}>{selectedRow.jenisKompensasi || '-'}</Typography></Grid>
                   <Grid size={{ xs: 12, sm: 6 }}><Typography sx={{ fontSize: '0.72rem', color: '#6b7280' }}>Jumlah</Typography><Typography sx={{ fontSize: '0.85rem', fontWeight: 600 }}>{selectedRow.jumlahKompensasi || 0}</Typography></Grid>
                   <Grid size={12}><Typography sx={{ fontSize: '0.72rem', color: '#6b7280' }}>Catatan</Typography><Typography sx={{ fontSize: '0.85rem', fontWeight: 500 }}>{selectedRow.catatanKompensasi || '-'}</Typography></Grid>
@@ -1204,7 +1345,6 @@ export default function POKirim() {
                   )}
                 </Grid>
               </Paper>
-
               <Typography sx={{ fontWeight: 700, fontSize: '0.85rem', color: '#8b5cf6', mb: 1, mt: 3 }}><Upload size={16} /> Dokumentasi Pengiriman</Typography>
               <Grid container spacing={1.5}>
                 {[
@@ -1228,7 +1368,7 @@ export default function POKirim() {
         </DialogActions>
       </Dialog>
 
-      {/* ===== COLUMN TOGGLE ===== */}
+      {/* COLUMN TOGGLE */}
       <Popover open={columnOpen} anchorEl={columnAnchor} onClose={closeColumnPopover} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }} slotProps={{ paper: { sx: { width: 340, maxHeight: 560, display: 'flex', flexDirection: 'column', borderRadius: 2, boxShadow: '0 12px 40px rgba(15,23,42,0.12)', border: '1px solid #e5e7eb' } } }}>
         <Box sx={{ p: 1.5, borderBottom: '1px solid', borderColor: 'divider', bgcolor: '#3b82f6', color: 'white' }}>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><Typography sx={{ fontWeight: 600, fontSize: '0.85rem' }}>Tampilkan Kolom</Typography><IconButton size="small" onClick={closeColumnPopover} sx={{ color: 'white', width: 24, height: 24 }}><X size={16} /></IconButton></Box>
@@ -1250,7 +1390,7 @@ export default function POKirim() {
         <Box sx={{ p: 1.25, borderTop: '1px solid', borderColor: 'divider', bgcolor: '#f9fafb' }}><Button fullWidth variant="contained" size="small" onClick={closeColumnPopover} sx={{ bgcolor: '#3b82f6', '&:hover': { bgcolor: '#2563eb' }, fontSize: '0.78rem', borderRadius: 999 }}>Selesai</Button></Box>
       </Popover>
 
-      {/* ===== IMAGE PREVIEW ===== */}
+      {/* IMAGE PREVIEW */}
       <Dialog open={!!imagePreview} onClose={() => setImagePreview(null)} maxWidth="lg">
         <IconButton onClick={() => setImagePreview(null)} sx={{ position: 'absolute', right: 8, top: 8, bgcolor: 'rgba(0,0,0,0.5)', color: 'white', zIndex: 1 }}><X size={20} /></IconButton>
         <Box component="img" src={imagePreview} sx={{ display: 'block', maxWidth: '90vw', maxHeight: '90vh' }} />
