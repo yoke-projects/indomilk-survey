@@ -11,7 +11,7 @@ import {
     CloudUpload, X, Check, Info, ChevronLeft, ChevronRight,
     Filter, RotateCcw, ChevronDown, ChevronUp,
     DollarSign, Columns3, Search as SearchIcon, Truck, Clock, Lock, Plus, Save,
-    Image as ImageIcon, Boxes, CheckCircle2
+    Image as ImageIcon, Boxes, FileDown, CheckCircle2
 } from 'lucide-react';
 import { ref, onValue, push, set, remove, update } from 'firebase/database';
 import { db } from '../firebase';
@@ -72,6 +72,14 @@ const toDMY = (value) => {
     if (parsed && !isNaN(parsed)) return `${pad2(parsed.getDate())}/${pad2(parsed.getMonth() + 1)}/${parsed.getFullYear()}`;
     return String(value);
 };
+
+// ===== Helper: sum qty per kategori =====
+const sumKeys = (row, keys) => keys.reduce((s, k) => s + (Number(row[k]) || 0), 0);
+const TOTAL_COLUMNS = [
+    { header: 'TOTAL UHT', keys: ['uhtCokelat', 'uhtCokelatLess', 'uhtStroberi', 'uhtVanila', 'uhtFullCream'] },
+    { header: 'TOTAL BOTOL CAIR', keys: ['botolStroberi', 'botolCokelat', 'botolMelon'] },
+    { header: 'TOTAL YOGURT', keys: ['yogurtOriginal', 'yogurtBlueberry', 'yogurtStrawberry'] },
+];
 
 const PillButton = ({ icon: Icon, label, badge, onClick, color = 'default', endIcon: EndIcon }) => {
     const colorMap = {
@@ -147,9 +155,12 @@ export default function POManagement() {
     const [editError, setEditError] = useState('');
     const [editTotals, setEditTotals] = useState({ totalUHT: 0, totalBotolCair: 0, totalYogurt: 0, totalQty: 0 });
 
-    // ===== PERBAIKAN #4: Dialog Filter Diterapkan (popup tengah) =====
-    const [filterAppliedDialog, setFilterAppliedDialog] = useState(false);
-    const [filterAppliedInfo, setFilterAppliedInfo] = useState({ count: 0, filters: [] });
+    // ===== STATE EXPORT =====
+    const [confirmExportOpen, setConfirmExportOpen] = useState(false);
+    const [confirmExportInfo, setConfirmExportInfo] = useState({ count: 0, isFiltered: false });
+    const [exportLoading, setExportLoading] = useState(false);
+    const [exportProgress, setExportProgress] = useState(0);
+    const [exportDone, setExportDone] = useState(false);
 
     useEffect(() => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(visibleKeys)); } catch { /* ignore */ } }, [visibleKeys]);
 
@@ -165,6 +176,7 @@ export default function POManagement() {
         return PO_COLUMNS.filter(c => c.label.toLowerCase().includes(q) || c.excel.toLowerCase().includes(q));
     }, [columnSearch]);
 
+    // ===== LOAD DATA =====
     useEffect(() => {
         const unsub1 = onValue(ref(db, 'po_data'), (snap) => {
             const d = snap.val();
@@ -197,20 +209,12 @@ export default function POManagement() {
 
     const handleFilterChange = useCallback((field, value) => { setFilterDraft(prev => ({ ...prev, [field]: value })); }, []);
 
-    // ===== PERBAIKAN #4: Filter diterapkan → popup dialog tengah =====
     const handleApplyFilter = useCallback(() => {
         const finalFilter = { ...filterDraft };
         if (finalFilter.tanggalDari) { const d = parseInputDate(finalFilter.tanggalDari); if (d) finalFilter.tanggalDari = formatTanggal(d); }
         if (finalFilter.tanggalSampai) { const d = parseInputDate(finalFilter.tanggalSampai); if (d) finalFilter.tanggalSampai = formatTanggal(d); }
         setActiveFilter(finalFilter); setPage(1);
-
-        // Hitung jumlah filter aktif & buat list label
-        const activeFilters = Object.entries(finalFilter).filter(([_, v]) => v !== '' && v !== null && v !== undefined);
-        const labelMap = { namaKantin: 'Kantin', namaSekolah: 'Sekolah', area: 'Area', namaPersonil: 'Personil', userid: 'User ID', role: 'Role', nomorPO: 'No. PO', bulan: 'Bulan', tahun: 'Tahun', tanggalDari: 'Dari', tanggalSampai: 'Sampai', status: 'Status' };
-        const filterList = activeFilters.map(([k, v]) => `${labelMap[k] || k}: ${v}`);
-
-        setFilterAppliedInfo({ count: activeFilters.length, filters: filterList });
-        setFilterAppliedDialog(true);
+        toast.success('✅ Filter diterapkan!');
     }, [filterDraft]);
 
     const handleResetFilter = useCallback(() => {
@@ -252,20 +256,35 @@ export default function POManagement() {
         return { total, totalQty, sudahKirim, belumKirim };
     }, [filteredPO, poKirimMap]);
 
+    // ===== AUTO-FILL USER ID =====
     const handleUserIdChange = (userId, formType = 'add') => {
         const personil = daftarPersonil.find(p => p.userid === userId || p.uid === userId || p.id === userId);
         if (formType === 'add') {
-            setAddForm(prev => ({ ...prev, userid: personil?.userid || userId, namaPersonil: personil?.nama || '', role: personil?.role || '', area: personil?.area || prev.area }));
+            setAddForm(prev => ({
+                ...prev,
+                userid: personil?.userid || userId,
+                namaPersonil: personil?.nama || '',
+                role: personil?.role || '',
+                area: personil?.area || prev.area,
+            }));
         } else {
-            setEditForm(prev => ({ ...prev, userid: personil?.userid || userId, namaPersonil: personil?.nama || '', role: personil?.role || '', area: personil?.area || prev.area }));
+            setEditForm(prev => ({
+                ...prev,
+                userid: personil?.userid || userId,
+                namaPersonil: personil?.nama || '',
+                role: personil?.role || '',
+                area: personil?.area || prev.area,
+            }));
         }
     };
 
     const recalcTotals = (updated, setTotals) => {
         const totals = calculateAllTotals(updated);
         setTotals(totals);
-        updated.totalUHT = totals.totalUHT; updated.totalBotolCair = totals.totalBotolCair;
-        updated.totalYogurt = totals.totalYogurt; updated.totalQty = totals.totalQty;
+        updated.totalUHT = totals.totalUHT;
+        updated.totalBotolCair = totals.totalBotolCair;
+        updated.totalYogurt = totals.totalYogurt;
+        updated.totalQty = totals.totalQty;
     };
 
     const handleAddFormChange = (field, value) => {
@@ -300,7 +319,14 @@ export default function POManagement() {
 
     const openAddDialog = () => {
         if (isViewer) { toast.error('Viewer tidak memiliki akses untuk menambah PO.'); return; }
-        setAddForm({ ...EMPTY_FORM, tanggalPembuatanPO: formatTanggal(new Date()), userid: currentUser?.userid || '', namaPersonil: currentUser?.nama || '', role: currentUser?.role || '', area: currentUser?.area || '' });
+        setAddForm({
+            ...EMPTY_FORM,
+            tanggalPembuatanPO: formatTanggal(new Date()),
+            userid: currentUser?.userid || '',
+            namaPersonil: currentUser?.nama || '',
+            role: currentUser?.role || '',
+            area: currentUser?.area || '',
+        });
         setAddTotals({ totalUHT: 0, totalBotolCair: 0, totalYogurt: 0, totalQty: 0 });
         setAddError(''); setAddDialogOpen(true);
     };
@@ -322,7 +348,9 @@ export default function POManagement() {
 
     const openEditDialog = (po) => {
         if (isViewer) { toast.error('Viewer tidak memiliki akses untuk mengedit PO.'); return; }
-        setEditId(po.id); setEditForm({ ...po }); setEditTotals(calculateAllTotals(po)); setEditError(''); setEditDialogOpen(true);
+        setEditId(po.id); setEditForm({ ...po });
+        setEditTotals(calculateAllTotals(po));
+        setEditError(''); setEditDialogOpen(true);
     };
 
     const handleSaveEditPO = async () => {
@@ -398,38 +426,68 @@ export default function POManagement() {
         }
     };
 
-    // ===== PERBAIKAN #1 & #2: Export langsung tanpa overlay loading lama =====
-    // ===== PERBAIKAN #3: Tidak ada baris TOTAL di bawah =====
-    const handleExport = () => {
+    // ===== EXPORT: CEPAT + ANGKA + TOTAL =====
+    const triggerExport = () => {
         const dataToExport = filteredPO;
-        if (dataToExport.length === 0) { toast.error('Tidak ada data untuk di-export sesuai filter aktif.'); return; }
+        if (dataToExport.length === 0) { toast.error('Tidak ada data untuk di-export.'); return; }
+        setConfirmExportInfo({ count: dataToExport.length, isFiltered: activeFilterCount > 0 });
+        setConfirmExportOpen(true);
+    };
 
-        const confirmMsg = activeFilterCount > 0
-            ? `Export ${dataToExport.length} data (sesuai filter aktif)?`
-            : `Export semua ${dataToExport.length} data PO?`;
-        if (!window.confirm(confirmMsg)) return;
+    const executeExport = async () => {
+        setConfirmExportOpen(false);
+        setExportLoading(true);
+        setExportProgress(0);
+        setExportDone(false);
 
-        // Proses export langsung (tanpa delay animasi)
         try {
-            const headers = PO_COLUMNS.map(c => c.excel);
+            const dataToExport = filteredPO;
+            const headers = [
+                ...PO_COLUMNS.map(c => c.excel),
+                'TOTAL UHT', 'TOTAL BOTOL CAIR', 'TOTAL YOGURT', 'TOTAL QTY'
+            ];
+
+            // Build rows - PASTIKAN QTY FORMAT ANGKA
             const rows = dataToExport.map(p => {
                 const row = PO_COLUMNS.map(col => {
                     const value = p[col.key];
+                    // Tanggal → dd/mm/yyyy (string)
                     if ((col.type === 'date' || col.type === 'datetime') && value) return toDMY(value);
+                    // Qty → PASTIKAN ANGKA (number)
+                    if (col.type === 'number') return Number(value) || 0;
                     return value ?? '';
                 });
-                return row;
+                // Kolom TOTAL → PASTIKAN ANGKA
+                const tUHT = Number(sumKeys(p, TOTAL_COLUMNS[0].keys)) || 0;
+                const tBotol = Number(sumKeys(p, TOTAL_COLUMNS[1].keys)) || 0;
+                const tYogurt = Number(sumKeys(p, TOTAL_COLUMNS[2].keys)) || 0;
+                const tQty = Number(p.totalQty) || (tUHT + tBotol + tYogurt);
+                return [...row, tUHT, tBotol, tYogurt, tQty];
             });
-            // TIDAK ADA baris TOTAL di sini (sesuai permintaan)
 
             const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
             ws['!cols'] = headers.map(h => ({ wch: Math.max(14, String(h).length + 2) }));
+
+            // Force number format untuk kolom TOTAL (kolom terakhir 4)
+            const totalStartCol = headers.length - 4;
+            for (let r = 1; r <= rows.length; r++) {
+                for (let c = totalStartCol; c < headers.length; c++) {
+                    const cellRef = XLSX.utils.encode_cell({ r, c });
+                    if (ws[cellRef]) ws[cellRef].t = 'n'; // type = number
+                }
+            }
+
             const wb = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(wb, ws, 'Data PO');
             const filterSuffix = activeFilterCount > 0 ? '_Filtered' : '';
             saveAs(new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/octet-stream' }), `Data_PO${filterSuffix}_${new Date().toISOString().split('T')[0]}.xlsx`);
-            toast.success(`Berhasil export ${dataToExport.length} data PO!${activeFilterCount > 0 ? ' (sesuai filter)' : ''}`);
+
+            setExportProgress(100);
+            setExportDone(true);
+            toast.success(`✅ Berhasil export ${dataToExport.length} data PO!${activeFilterCount > 0 ? ' (sesuai filter)' : ''}`);
+            setTimeout(() => { setExportLoading(false); setExportProgress(0); setExportDone(false); }, 800);
         } catch (err) {
+            setExportLoading(false); setExportProgress(0);
             toast.error('Gagal export: ' + err.message);
         }
     };
@@ -500,7 +558,10 @@ export default function POManagement() {
                         <Typography sx={{ fontSize: '0.72rem', color: '#6b7280', mb: 0.5 }}>Foto Surat PO</Typography>
                         <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
                             <Button variant="outlined" size="small" component="label" startIcon={<ImageIcon size={16} />} sx={{ borderRadius: 2, borderColor: '#d1d5db' }}>Upload Foto<input type="file" hidden accept="image/*" onChange={(e) => onFotoUpload(e)} /></Button>
-                            {form.fotoSuratPO && (<><Box component="img" src={form.fotoSuratPO} alt="Preview" onClick={() => setImagePreview(form.fotoSuratPO)} sx={{ width: 60, height: 60, objectFit: 'cover', borderRadius: 2, border: '1px solid #e5e7eb', cursor: 'pointer', '&:hover': { opacity: 0.8 } }} /><Button size="small" onClick={() => onFormChange('fotoSuratPO', '')} sx={{ color: '#ef4444', minWidth: 'auto' }}><X size={14} /></Button></>)}
+                            {form.fotoSuratPO && (<>
+                                <Box component="img" src={form.fotoSuratPO} alt="Preview" onClick={() => setImagePreview(form.fotoSuratPO)} sx={{ width: 60, height: 60, objectFit: 'cover', borderRadius: 2, border: '1px solid #e5e7eb', cursor: 'pointer', '&:hover': { opacity: 0.8 } }} />
+                                <Button size="small" onClick={() => onFormChange('fotoSuratPO', '')} sx={{ color: '#ef4444', minWidth: 'auto' }}><X size={14} /></Button>
+                            </>)}
                         </Box>
                     </Grid>
                 </Grid>
@@ -540,7 +601,60 @@ export default function POManagement() {
     }
 
     return (
-        <Box sx={{ width: '100%', maxWidth: '100%' }}>
+        <Box sx={{ width: '100%', maxWidth: '100%', position: 'relative' }}>
+            {/* OVERLAY ANIMASI EXPORT */}
+            {exportLoading && (
+                <Box sx={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, bgcolor: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(4px)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', animation: 'fadeIn 0.3s ease-in-out' }}>
+                    <Paper sx={{ p: 4, borderRadius: 3, minWidth: 380, textAlign: 'center', boxShadow: '0 20px 60px rgba(0,0,0,0.3)', animation: 'popIn 0.4s cubic-bezier(0.68, -0.55, 0.265, 1.55)' }}>
+                        {exportDone ? (
+                            <>
+                                <Box sx={{ width: 80, height: 80, borderRadius: '50%', bgcolor: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center', mx: 'auto', mb: 2, animation: 'scaleIn 0.5s cubic-bezier(0.68, -0.55, 0.265, 1.55)' }}>
+                                    <Check size={40} color="white" strokeWidth={3} />
+                                </Box>
+                                <Typography variant="h6" sx={{ fontWeight: 700, color: '#10b981', mb: 0.5 }}>Export Berhasil!</Typography>
+                                <Typography sx={{ fontSize: '0.85rem', color: '#6b7280' }}>File Excel sudah di-download</Typography>
+                            </>
+                        ) : (
+                            <>
+                                <Box sx={{ width: 80, height: 80, borderRadius: '50%', border: '4px solid #e5e7eb', borderTop: '4px solid #3b82f6', mx: 'auto', mb: 2, animation: 'spin 1s linear infinite' }} />
+                                <Typography variant="h6" sx={{ fontWeight: 700, color: '#1e293b', mb: 0.5 }}>Memproses Export...</Typography>
+                                <Typography sx={{ fontSize: '0.85rem', color: '#6b7280', mb: 2 }}>Menyiapkan {filteredPO.length} data PO</Typography>
+                                <Box sx={{ width: '100%', mb: 1 }}>
+                                    <LinearProgress variant="determinate" value={exportProgress} sx={{ height: 10, borderRadius: 5, bgcolor: '#e5e7eb', '& .MuiLinearProgress-bar': { borderRadius: 5, background: 'linear-gradient(90deg, #3b82f6 0%, #10b981 100%)' } }} />
+                                </Box>
+                                <Typography sx={{ fontSize: '0.75rem', color: '#9ca3af', fontWeight: 600 }}>{exportProgress}%</Typography>
+                            </>
+                        )}
+                    </Paper>
+                    <style>{`
+                        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+                        @keyframes popIn { 0% { transform: scale(0.5); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+                        @keyframes scaleIn { 0% { transform: scale(0); } 60% { transform: scale(1.2); } 100% { transform: scale(1); } }
+                        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+                    `}</style>
+                </Box>
+            )}
+
+            {/* POPUP KONFIRMASI EXPORT */}
+            <Dialog open={confirmExportOpen} onClose={() => setConfirmExportOpen(false)} maxWidth="xs" fullWidth PaperProps={{ sx: { borderRadius: 3, overflow: 'hidden' } }}>
+                <Box sx={{ p: 3, textAlign: 'center', animation: 'popIn 0.3s ease-out' }}>
+                    <Box sx={{ width: 70, height: 70, borderRadius: '50%', bgcolor: '#eff6ff', display: 'flex', alignItems: 'center', justifyContent: 'center', mx: 'auto', mb: 2 }}>
+                        <FileDown size={32} color="#3b82f6" />
+                    </Box>
+                    <Typography variant="h6" sx={{ fontWeight: 700, color: '#1e293b', mb: 1 }}>
+                        {confirmExportInfo.count} data telah ditemukan
+                    </Typography>
+                    <Typography sx={{ fontSize: '0.85rem', color: '#6b7280', mb: 2 }}>
+                        {confirmExportInfo.isFiltered ? 'Data sesuai filter aktif akan di-export.' : 'Semua data PO akan di-export.'}
+                    </Typography>
+                    <Box sx={{ display: 'flex', gap: 1, justifyContent: 'center' }}>
+                        <Button variant="outlined" onClick={() => setConfirmExportOpen(false)} sx={{ borderRadius: 999, px: 3, borderColor: '#d1d5db', color: '#6b7280' }}>Batal</Button>
+                        <Button variant="contained" onClick={executeExport} sx={{ borderRadius: 999, px: 3, bgcolor: '#3b82f6', '&:hover': { bgcolor: '#2563eb' } }}>Export</Button>
+                    </Box>
+                    <style>{`@keyframes popIn { 0% { transform: scale(0.8); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }`}</style>
+                </Box>
+            </Dialog>
+
             <Box sx={{ mb: 2 }}><Typography sx={{ fontSize: '0.78rem', color: '#6b7280' }}>Home &gt; <span style={{ color: '#111827', fontWeight: 500 }}>PO Management</span></Typography></Box>
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2.5, flexWrap: 'wrap', gap: 1.5 }}>
                 <Box>
@@ -552,39 +666,11 @@ export default function POManagement() {
             {error && <Alert severity="error" sx={{ mb: 2, borderRadius: 2 }}>{error}</Alert>}
             {notification && <Alert severity={notification.type} sx={{ mb: 2, borderRadius: 2 }}>{notification.message}</Alert>}
 
-            {/* ===== PERBAIKAN #4: DIALOG FILTER DITERAPKAN (POPUP TENGAH) ===== */}
-            <Dialog open={filterAppliedDialog} onClose={() => setFilterAppliedDialog(false)} maxWidth="sm" fullWidth>
-                <DialogTitle sx={{ bgcolor: '#10b981', color: 'white', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 1, py: 1.5 }}>
-                    <CheckCircle2 size={22} /> Filter Berhasil Diterapkan
-                </DialogTitle>
-                <DialogContent dividers sx={{ p: 3 }}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 2, p: 2, bgcolor: '#f0fdf4', borderRadius: 2, border: '1px solid #bbf7d0' }}>
-                        <Box sx={{ width: 56, height: 56, borderRadius: 2, flexShrink: 0, background: '#10b98120', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                            <Filter size={28} color="#10b981" />
-                        </Box>
-                        <Box>
-                            <Typography sx={{ fontWeight: 700, fontSize: '1.1rem', color: '#065f46' }}>{filteredPO.length} data ditemukan</Typography>
-                            <Typography sx={{ fontSize: '0.82rem', color: '#6b7280' }}>dari total {poData.length} data PO</Typography>
-                        </Box>
-                    </Box>
-                    <Typography sx={{ fontSize: '0.85rem', fontWeight: 600, color: '#374151', mb: 1 }}>Filter Aktif ({filterAppliedInfo.count}):</Typography>
-                    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mb: 2 }}>
-                        {filterAppliedInfo.filters.length > 0 ? filterAppliedInfo.filters.map((f, idx) => (
-                            <Chip key={idx} label={f} size="small" sx={{ bgcolor: '#3b82f6', color: 'white', fontWeight: 500, fontSize: '0.75rem', height: 28, borderRadius: 999 }} />
-                        )) : <Typography sx={{ fontSize: '0.85rem', color: '#9ca3af', fontStyle: 'italic' }}>Tidak ada filter aktif</Typography>}
-                    </Box>
-                </DialogContent>
-                <DialogActions sx={{ p: 1.5, bgcolor: '#f9fafb' }}>
-                    <Button onClick={() => { setFilterAppliedDialog(false); }} variant="contained" sx={{ bgcolor: '#10b981', '&:hover': { bgcolor: '#059669' }, borderRadius: 999, px: 3 }}>OK, Mengerti</Button>
-                </DialogActions>
-            </Dialog>
-
             <Paper sx={{ p: 3, mb: 2, bgcolor: 'white', borderRadius: 2 }}>
                 <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, mb: 2, flexWrap: 'wrap' }}>
                     {!isViewer && (<Button variant="contained" size="small" startIcon={<Plus size={16} />} onClick={openAddDialog} sx={{ bgcolor: '#10b981', '&:hover': { bgcolor: '#059669' }, borderRadius: 999, px: 2 }}>Tambah PO</Button>)}
                     {!isViewer && (<Button variant="outlined" size="small" startIcon={<Download size={15} />} onClick={handleDownloadTemplate} sx={{ borderColor: '#d1d5db', color: '#374151', borderRadius: 999, px: 2 }}>Template</Button>)}
-                    {/* PERBAIKAN #1: Tombol Export tanpa loading overlay */}
-                    <Button variant="contained" size="small" startIcon={<Download size={15} />} onClick={handleExport} disabled={filteredPO.length === 0} sx={{ bgcolor: '#10b981', '&:hover': { bgcolor: '#059669' }, borderRadius: 999, px: 2 }}>
+                    <Button variant="contained" size="small" startIcon={<FileDown size={15} />} onClick={triggerExport} disabled={filteredPO.length === 0 || exportLoading} sx={{ bgcolor: '#10b981', color: 'white', '&:hover': { bgcolor: '#059669' }, borderRadius: 999, px: 2 }}>
                         Export {activeFilterCount > 0 && `(${filteredPO.length})`}
                     </Button>
                     {!isViewer && (<Button variant="contained" size="small" startIcon={<Upload size={16} />} onClick={() => setUploadDialogOpen(true)} sx={{ bgcolor: '#3b82f6', '&:hover': { bgcolor: '#2563eb' }, borderRadius: 999, px: 2 }}>Upload Excel</Button>)}
@@ -700,12 +786,9 @@ export default function POManagement() {
                 </Typography>
             </Box>
 
-            <Dialog open={addDialogOpen} onClose={() => !addLoading && setAddDialogOpen(false)} maxWidth="md" fullWidth>
-                {renderFormSection(addForm, handleAddFormChange, (uid) => handleUserIdChange(uid, 'add'), addTotals, (e) => handleFotoUpload(e, 'add'), addError, addLoading, handleSaveAddPO, () => setAddDialogOpen(false), 'Tambah PO Baru', daftarPersonil)}
-            </Dialog>
-            <Dialog open={editDialogOpen} onClose={() => !editLoading && setEditDialogOpen(false)} maxWidth="md" fullWidth>
-                {renderFormSection(editForm, handleEditFormChange, (uid) => handleUserIdChange(uid, 'edit'), editTotals, (e) => handleFotoUpload(e, 'edit'), editError, editLoading, handleSaveEditPO, () => setEditDialogOpen(false), 'Edit PO', daftarPersonil)}
-            </Dialog>
+            <Dialog open={addDialogOpen} onClose={() => !addLoading && setAddDialogOpen(false)} maxWidth="md" fullWidth>{renderFormSection(addForm, handleAddFormChange, (uid) => handleUserIdChange(uid, 'add'), addTotals, (e) => handleFotoUpload(e, 'add'), addError, addLoading, handleSaveAddPO, () => setAddDialogOpen(false), 'Tambah PO Baru', daftarPersonil)}</Dialog>
+            <Dialog open={editDialogOpen} onClose={() => !editLoading && setEditDialogOpen(false)} maxWidth="md" fullWidth>{renderFormSection(editForm, handleEditFormChange, (uid) => handleUserIdChange(uid, 'edit'), editTotals, (e) => handleFotoUpload(e, 'edit'), editError, editLoading, handleSaveEditPO, () => setEditDialogOpen(false), 'Edit PO', daftarPersonil)}</Dialog>
+
             <Dialog open={uploadDialogOpen} onClose={() => !uploading && setUploadDialogOpen(false)} maxWidth="md" fullWidth>
                 <DialogTitle sx={{ bgcolor: '#3b82f6', color: 'white', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 1 }}><CloudUpload size={20} /> Upload Data PO Order</DialogTitle>
                 <DialogContent dividers>
