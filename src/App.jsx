@@ -17,12 +17,13 @@ import Header from './components/Header';
 import Sidebar from './components/Sidebar';
 import POKirim from './pages/POKirim';
 
+
 function ProtectedRoute({ children, user, allowedPages, currentPage }) {
     if (!user) return <Navigate to="/login" replace />;
     if (user.role !== 'Admin' && !allowedPages.includes(currentPage)) {
         return (
             <Box sx={{ p: 4, textAlign: 'center' }}>
-                <h2>? Akses Ditolak</h2>
+                <h2>⛔ Akses Ditolak</h2>
                 <p>Anda tidak memiliki izin untuk mengakses halaman ini.</p>
                 <p>Hubungi administrator untuk meminta akses.</p>
             </Box>
@@ -34,13 +35,8 @@ function ProtectedRoute({ children, user, allowedPages, currentPage }) {
 function MainLayout({ user, onLogout, children, currentPage }) {
     const location = useLocation();
     const isLoginPage = location.pathname === '/login';
-
-    // ===== STATE SIDEBAR: DEFAULT OPEN =====
     const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-
-    const handleToggleSidebar = () => {
-        setIsSidebarOpen(prev => !prev);
-    };
+    const handleToggleSidebar = () => setIsSidebarOpen(prev => !prev);
 
     if (isLoginPage) return children;
 
@@ -60,12 +56,7 @@ function MainLayout({ user, onLogout, children, currentPage }) {
                     role={user?.role}
                     isOpen={isSidebarOpen}
                 />
-                <Box sx={{
-                    flex: 1,
-                    p: 3,
-                    overflow: 'auto',
-                    transition: 'all 0.3s ease',
-                }}>
+                <Box sx={{ flex: 1, p: 3, overflow: 'auto', transition: 'all 0.3s ease' }}>
                     {children}
                 </Box>
             </Box>
@@ -77,7 +68,6 @@ export default function App() {
     const [user, setUser] = useState(null);
     const [loading, setLoading] = useState(true);
     const location = useLocation();
-
     const currentPage = location.pathname.replace('/', '') || 'dashboard';
 
     useEffect(() => {
@@ -88,10 +78,7 @@ export default function App() {
         setLoading(false);
     }, []);
 
-    const handleLogin = (userData) => {
-        setUser(userData);
-    };
-
+    const handleLogin = (userData) => setUser(userData);
     const handleLogout = () => {
         localStorage.removeItem('indomilk_current_user');
         setUser(null);
@@ -127,6 +114,7 @@ export default function App() {
                             <Route path="/matching" element={<ProtectedRoute user={user} allowedPages={user.allowedPages || []} currentPage="matching"><MatchingDetection /></ProtectedRoute>} />
                             <Route path="/settings" element={<ProtectedRoute user={user} allowedPages={user.allowedPages || []} currentPage="settings"><Settings /></ProtectedRoute>} />
                             <Route path="/user-management" element={<ProtectedRoute user={user} allowedPages={user.allowedPages || []} currentPage="user-management"><UserManagement /></ProtectedRoute>} />
+
                             <Route path="*" element={<Navigate to="/dashboard" replace />} />
                         </Routes>
                     </MainLayout>
