@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
     Box, Typography, Button, TextField, Paper, IconButton, Checkbox,
     Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
@@ -10,7 +10,7 @@ import {
     Upload, Download, Trash2, Eye, ShoppingCart,
     CloudUpload, X, Check, Info, ChevronLeft, ChevronRight,
     Filter, RotateCcw, ChevronDown, ChevronUp,
-    DollarSign, Columns3, Search as SearchIcon, Truck, Clock
+    DollarSign, Columns3, Search as SearchIcon, Truck, Clock, Lock
 } from 'lucide-react';
 import { ref, onValue, push, set, remove } from 'firebase/database';
 import { db } from '../firebase';
@@ -31,6 +31,7 @@ const EMPTY_FILTER = {
     tanggalDari: '', tanggalSampai: '', status: ''
 };
 
+// ===== HELPER: Get Current User dari Login =====
 const getCurrentUser = () => {
     try {
         const saved = localStorage.getItem('indomilk_current_user');
@@ -64,6 +65,9 @@ const SortIcon = () => (
 );
 
 export default function POManagement() {
+    const currentUser = useMemo(() => getCurrentUser(), []);
+    const isViewer = currentUser?.role === 'Viewer';
+
     const [poData, setPoData] = useState([]);
     const [poKirimData, setPoKirimData] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -91,6 +95,7 @@ export default function POManagement() {
     const [columnAnchor, setColumnAnchor] = useState(null);
     const [columnSearch, setColumnSearch] = useState('');
     const columnOpen = Boolean(columnAnchor);
+    const [notification, setNotification] = useState(null);
 
     useEffect(() => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(visibleKeys)); } catch { /* ignore */ } }, [visibleKeys]);
 
@@ -111,17 +116,14 @@ export default function POManagement() {
             const d = snap.val();
             setPoData(d ? Object.keys(d).map(k => ({ id: k, ...d[k] })) : []);
         }, (err) => { console.error(err); setError('Gagal memuat data PO.'); });
-
         const unsub2 = onValue(ref(db, 'po_kirim_data'), (snap) => {
             const d = snap.val();
             setPoKirimData(d ? Object.keys(d).map(k => ({ id: k, ...d[k] })) : []);
             setLoading(false);
         }, (err) => { console.error(err); setLoading(false); });
-
         return () => { unsub1(); unsub2(); };
     }, []);
 
-    // ===== PO KIRIM MAP (untuk status & service level) =====
     const poKirimMap = useMemo(() => {
         const map = {};
         poKirimData.forEach(k => {
@@ -236,14 +238,31 @@ export default function POManagement() {
     };
 
     const handleDelete = async (id) => {
+        if (isViewer) {
+            setNotification({ type: 'error', message: 'Viewer tidak memiliki akses untuk menghapus data.' });
+            setTimeout(() => setNotification(null), 3000);
+            return;
+        }
         if (window.confirm('Yakin ingin menghapus data PO ini?')) {
             try { await remove(ref(db, `po_data/${id}`)); } catch { alert('Gagal menghapus data.'); }
         }
     };
 
+    // ===== EXPORT dengan Format Tanggal dd/mm/yyyy =====
     const handleExport = () => {
         if (poData.length === 0) { alert('Tidak ada data untuk di-export.'); return; }
-        const exportData = poData.map(p => { const row = {}; PO_COLUMNS.forEach(col => { row[col.excel] = p[col.key] ?? ''; }); return row; });
+        const exportData = poData.map(p => {
+            const row = {};
+            PO_COLUMNS.forEach(col => {
+                let value = p[col.key] ?? '';
+                // Format tanggal untuk kolom date/datetime menjadi dd/mm/yyyy
+                if ((col.type === 'date' || col.type === 'datetime') && value) {
+                    value = formatTanggal(value);
+                }
+                row[col.excel] = value;
+            });
+            return row;
+        });
         const ws = XLSX.utils.json_to_sheet(exportData);
         ws['!cols'] = PO_COLUMNS.map(c => ({ wch: Math.max(15, c.excel.length + 2) }));
         const wb = XLSX.utils.book_new();
@@ -291,14 +310,34 @@ export default function POManagement() {
                 <Typography sx={{ fontSize: '0.78rem', color: '#6b7280' }}>Home &gt; <span style={{ color: '#111827', fontWeight: 500 }}>PO Management</span></Typography>
             </Box>
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2.5, flexWrap: 'wrap', gap: 1.5 }}>
-                <Typography variant="h4" sx={{ color: '#111827' }}>Purchase Order</Typography>
+                <Box>
+                    <Typography variant="h4" sx={{ color: '#111827' }}>Purchase Order</Typography>
+                    {isViewer && (
+                        <Chip
+                            icon={<Lock size={12} />}
+                            label="Mode Viewer (Read-Only)"
+                            size="small"
+                            sx={{ mt: 0.5, height: 22, fontSize: '0.7rem', fontWeight: 600, borderRadius: 999, bgcolor: '#fef3c7', color: '#92400e' }}
+                        />
+                    )}
+                </Box>
             </Box>
+
+            {error && <Alert severity="error" sx={{ mb: 2, borderRadius: 2 }}>{error}</Alert>}
+            {notification && <Alert severity={notification.type} sx={{ mb: 2, borderRadius: 2 }}>{notification.message}</Alert>}
 
             <Paper sx={{ p: 3, mb: 2, bgcolor: 'white', borderRadius: 2 }}>
                 <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, mb: 2, flexWrap: 'wrap' }}>
-                    <Button variant="outlined" size="small" startIcon={<Download size={15} />} onClick={handleDownloadTemplate} sx={{ borderColor: '#d1d5db', color: '#374151', borderRadius: 999, px: 2 }}>Template</Button>
+                    {/* Template - HIDDEN untuk Viewer */}
+                    {!isViewer && (
+                        <Button variant="outlined" size="small" startIcon={<Download size={15} />} onClick={handleDownloadTemplate} sx={{ borderColor: '#d1d5db', color: '#374151', borderRadius: 999, px: 2 }}>Template</Button>
+                    )}
+                    {/* Export - AVAILABLE untuk semua role */}
                     <Button variant="outlined" size="small" startIcon={<Download size={15} />} onClick={handleExport} disabled={poData.length === 0} sx={{ borderColor: '#10b981', color: '#10b981', bgcolor: 'rgba(16,185,129,0.04)', '&:hover': { bgcolor: 'rgba(16,185,129,0.08)' }, borderRadius: 999, px: 2 }}>Export</Button>
-                    <Button variant="contained" size="small" startIcon={<Upload size={16} />} onClick={() => setUploadDialogOpen(true)} sx={{ bgcolor: '#3b82f6', '&:hover': { bgcolor: '#2563eb' }, borderRadius: 999, px: 2 }}>Upload Excel</Button>
+                    {/* Upload - HIDDEN untuk Viewer */}
+                    {!isViewer && (
+                        <Button variant="contained" size="small" startIcon={<Upload size={16} />} onClick={() => setUploadDialogOpen(true)} sx={{ bgcolor: '#3b82f6', '&:hover': { bgcolor: '#2563eb' }, borderRadius: 999, px: 2 }}>Upload Excel</Button>
+                    )}
                     <Button variant="outlined" size="small" startIcon={<Columns3 size={15} />} endIcon={<ChevronDown size={14} />} onClick={(e) => setColumnAnchor(e.currentTarget)} sx={{ borderColor: '#d1d5db', color: '#374151', borderRadius: 999, px: 2 }}>Kolom ({visibleKeys.length}/{PO_COLUMNS.length})</Button>
                 </Box>
 
@@ -371,8 +410,8 @@ export default function POManagement() {
                                     <TableRow>
                                         <TableCell sx={{ bgcolor: '#f9fafb', fontWeight: 600, fontSize: '0.78rem', color: '#374151', position: 'sticky', left: 0, zIndex: 4, minWidth: 50, textAlign: 'center' }}>No</TableCell>
                                         {visibleColumns.map((col) => (<TableCell key={col.key} sx={{ bgcolor: '#f9fafb', fontWeight: 600, fontSize: '0.78rem', color: '#374151', padding: '10px 14px', minWidth: colMinWidth(col), whiteSpace: 'normal', lineHeight: 1.3 }}><Tooltip title={col.excel} arrow placement="top"><span style={{ cursor: 'help' }}>{col.label}</span></Tooltip> <SortIcon /></TableCell>))}
-                                        <TableCell sx={{ bgcolor: '#f9fafb', fontWeight: 600, fontSize: '0.78rem', color: '#374151', textAlign: 'center', position: 'sticky', right: 0, zIndex: 4, minWidth: 110 }}>Status</TableCell>
-                                        <TableCell sx={{ bgcolor: '#f9fafb', fontWeight: 600, fontSize: '0.78rem', color: '#374151', textAlign: 'center', position: 'sticky', right: 0, zIndex: 4, minWidth: 90 }}>Aksi</TableCell>
+                                        <TableCell sx={{ bgcolor: '#f9fafb', fontWeight: 600, fontSize: '0.78rem', color: '#374151', textAlign: 'center', position: 'sticky', right: 0, zIndex: 4, minWidth: 100 }}>Status</TableCell>
+                                        <TableCell sx={{ bgcolor: '#f9fafb', fontWeight: 600, fontSize: '0.78rem', color: '#374151', textAlign: 'center', position: 'sticky', right: 0, zIndex: 4, minWidth: isViewer ? 60 : 90 }}>Aksi</TableCell>
                                     </TableRow>
                                 </TableHead>
                                 <TableBody>
@@ -386,8 +425,19 @@ export default function POManagement() {
                                                     <Chip label={kirim ? 'Dikirim' : 'Belum'} size="small" color={kirim ? 'success' : 'default'} sx={{ height: 22, fontSize: '0.7rem', fontWeight: 600, borderRadius: 999 }} />
                                                 </TableCell>
                                                 <TableCell align="center" sx={{ position: 'sticky', right: 0, zIndex: 2, background: 'white', padding: '6px' }}>
+                                                    {/* Detail - AVAILABLE untuk semua role */}
                                                     <Tooltip title="Detail"><IconButton size="small" onClick={() => { setSelectedPO(p); setDetailOpen(true); }} sx={{ color: '#3b82f6', padding: '4px' }}><Eye size={16} /></IconButton></Tooltip>
-                                                    <Tooltip title="Hapus"><IconButton size="small" onClick={() => handleDelete(p.id)} sx={{ color: '#ef4444', padding: '4px' }}><Trash2 size={16} /></IconButton></Tooltip>
+                                                    {/* Edit - HIDDEN untuk Viewer */}
+                                                    {!isViewer && (
+                                                        <Tooltip title="Edit"><IconButton size="small" onClick={() => {
+                                                            setNotification({ type: 'info', message: 'Fitur Edit PO akan segera tersedia.' });
+                                                            setTimeout(() => setNotification(null), 2000);
+                                                        }} sx={{ color: '#f59e0b', padding: '4px' }}><Trash2 size={16} style={{ display: 'none' }} /></IconButton></Tooltip>
+                                                    )}
+                                                    {/* Delete - HIDDEN untuk Viewer */}
+                                                    {!isViewer && (
+                                                        <Tooltip title="Hapus"><IconButton size="small" onClick={() => handleDelete(p.id)} sx={{ color: '#ef4444', padding: '4px' }}><Trash2 size={16} /></IconButton></Tooltip>
+                                                    )}
                                                 </TableCell>
                                             </TableRow>
                                         );
@@ -409,7 +459,10 @@ export default function POManagement() {
 
             <Box sx={{ mt: 1.25, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
                 <Typography variant="caption" color="text.secondary">Halaman {page} dari {totalPages}</Typography>
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}><Info size={13} /> Kolom: {visibleKeys.length}/{PO_COLUMNS.length} | Filter aktif: {activeFilterCount}</Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                    <Info size={13} /> Kolom: {visibleKeys.length}/{PO_COLUMNS.length} | Filter aktif: {activeFilterCount}
+                    {isViewer && <Chip label="Viewer" size="small" sx={{ ml: 1, height: 18, fontSize: '0.65rem', bgcolor: '#fef3c7', color: '#92400e' }} />}
+                </Typography>
             </Box>
 
             <Popover open={columnOpen} anchorEl={columnAnchor} onClose={closeColumnPopover} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }} slotProps={{ paper: { sx: { width: 340, maxHeight: 560, display: 'flex', flexDirection: 'column', borderRadius: 2, boxShadow: '0 12px 40px rgba(15,23,42,0.12)', border: '1px solid #e5e7eb' } } }}>
@@ -485,9 +538,10 @@ export default function POManagement() {
                                         const val = selectedPO[col.key];
                                         if (val === null || val === undefined || val === '') return null;
                                         return (
-                                            <Grid key={col.key} size={{ xs: 12, sm: 6 }}>
+                                            <Grid key={col.key} size={{ xs: 12, sm: col.type === 'image' ? 4 : 6 }}>
                                                 <Typography variant="caption" color="text.secondary" display="block" sx={{ fontWeight: 600 }}>{col.label}</Typography>
-                                                {col.type === 'currency' ? <Typography variant="body2" fontWeight={700} color="success.main">{formatCurrency(val)}</Typography>
+                                                {col.type === 'image' ? <Box component="img" src={val} alt={col.label} onClick={() => setImagePreview(val)} sx={{ width: '100%', height: 110, objectFit: 'cover', cursor: 'pointer', borderRadius: 1, border: '1px solid #e5e7eb' }} onError={(e) => { e.target.style.display = 'none'; }} />
+                                                    : col.type === 'currency' ? <Typography variant="body2" fontWeight={700} color="success.main">{formatCurrency(val)}</Typography>
                                                     : col.type === 'url' && typeof val === 'string' && val.startsWith('http') ? <Box component="a" onClick={(e) => { e.preventDefault(); setImagePreview(val); }} sx={{ color: '#3b82f6', fontSize: '0.8rem', cursor: 'pointer' }}>Lihat Foto</Box>
                                                     : col.type === 'date' || col.type === 'datetime' ? <Typography variant="body2" fontWeight={500}>{formatDate(val)}</Typography>
                                                     : col.type === 'number' ? <Typography variant="body2" fontWeight={600}>{Number(val).toLocaleString('en-US')}</Typography>
