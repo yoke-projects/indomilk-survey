@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
     Box, Typography, Button, TextField, Paper, IconButton, Checkbox,
     Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
@@ -10,7 +10,9 @@ import {
     Upload, Download, Trash2, Eye, ClipboardList,
     CloudUpload, X, Check, Info, ChevronLeft, ChevronRight,
     Filter, RotateCcw, ChevronDown, ChevronUp,
-    Columns3, Search as SearchIcon, BarChart3, TrendingUp, CheckCircle, XCircle, Clock
+    Columns3, Search as SearchIcon, BarChart3, TrendingUp, CheckCircle, XCircle, Clock,
+    Plus, Save, Camera, Award, Building2, MapPin, FileText, CreditCard,
+    Gauge, Sticker, Flag, LayoutGrid, Grid3x3, User
 } from 'lucide-react';
 import { ref, onValue, push, set, remove } from 'firebase/database';
 import { db } from '../firebase';
@@ -38,37 +40,187 @@ const getCurrentUser = () => {
     } catch { return null; }
 };
 
+// ===== HELPER LOKAL TANGGAL =====
+const pad2 = (n) => String(n).padStart(2, '0');
+const formatDMY = (date) => `${pad2(date.getDate())}/${pad2(date.getMonth() + 1)}/${date.getFullYear()}`;
+const getNamaBulan = (date) => ['JANUARI','FEBRUARI','MARET','APRIL','MEI','JUNI','JULI','AGUSTUS','SEPTEMBER','OKTOBER','NOVEMBER','DESEMBER'][date.getMonth()];
+
 // ===== HELPER: Status Tertarik =====
 const isTertarik = (value) => {
     if (!value) return false;
     const v = String(value).toLowerCase().trim();
     return ['ya', 'tertarik', 'iya', 'yes', 'y', 'setuju', 'mau'].includes(v);
 };
-
 const isTidakTertarik = (value) => {
     if (!value) return false;
     const v = String(value).toLowerCase().trim();
     return ['tidak', 'no', 'n', 'tidak tertarik'].includes(v);
 };
-
 const isReschedule = (value) => {
     if (!value) return false;
     const v = String(value).toLowerCase().trim();
     return ['reschedule', 'nanti', 'tunda', 'pending'].includes(v);
 };
-
 const getTertarikColor = (value) => {
     if (isTertarik(value)) return 'success';
     if (isTidakTertarik(value)) return 'error';
     if (isReschedule(value)) return 'warning';
     return 'default';
 };
-
 const getGradeColor = (grade) => {
     if (grade === 'A') return 'success';
     if (grade === 'B') return 'warning';
     if (grade === 'C') return 'error';
     return 'default';
+};
+
+// ===== KONFIGURASI FORM ADD SURVEI =====
+const ADD_SECTIONS = [
+    {
+        title: 'Informasi Umum', icon: User, color: '#64748b',
+        fields: [
+            { key: 'tanggal', label: 'Tanggal', span: 4, disabled: true },
+            { key: 'bulan', label: 'Bulan', span: 4, disabled: true },
+            { key: 'tahun', label: 'Tahun', span: 4, disabled: true },
+            { key: 'userid', label: 'User ID', span: 4, disabled: true },
+            { key: 'namaPersonil', label: 'Nama Personil', span: 4, disabled: true },
+            { key: 'role', label: 'Role', span: 4, disabled: true },
+            { key: 'area', label: 'Area', span: 12 },
+        ]
+    },
+    {
+        title: 'Identitas Sekolah & Kantin', icon: Building2, color: '#3b82f6',
+        fields: [
+            { key: 'namaSekolah', label: 'Nama Sekolah *', span: 6, required: true },
+            { key: 'kantinName', label: 'Nama Kantin *', span: 6, required: true },
+            { key: 'alamatLengkap', label: 'Alamat Lengkap Sekolah', span: 12, type: 'textarea' },
+            { key: 'kecamatan', label: 'Kecamatan', span: 6 },
+            { key: 'kelurahan', label: 'Kelurahan', span: 6 },
+        ]
+    },
+    {
+        title: 'Kontak & Lokasi', icon: MapPin, color: '#0ea5e9',
+        fields: [
+            { key: 'bertemuDengan', label: 'Bertemu Dengan', span: 6 },
+            { key: 'sebagai', label: 'Sebagai', span: 6 },
+            { key: 'noTlp', label: 'No TLP / WA', span: 6 },
+            { key: 'pemilikTinggal', label: 'Pemilik Tinggal di Sekitar Sekolah?', span: 6, type: 'select', options: ['Ya', 'Tidak'] },
+            { key: 'tagLokasi', label: 'Tag Lokasi (latitude, longitude)', span: 12, placeholder: '-6.9175, 107.6191' },
+        ]
+    },
+    {
+        title: 'Program & Perizinan', icon: FileText, color: '#10b981',
+        fields: [
+            { key: 'tertarik', label: 'Tertarik Mengikuti Program? *', span: 6, type: 'select', options: ['Ya', 'Tidak', 'Reschedule'], required: true },
+            { key: 'alasanTidakTertarik', label: 'Alasan Tidak Tertarik', span: 6 },
+            { key: 'surveyProfile', label: 'Survey Profile Kantin & Perizinan', span: 12, type: 'textarea' },
+            { key: 'pemberiIzinBranding', label: 'Pemberi Izin Branding (Banner/Taplak/Stiker)', span: 12, type: 'textarea' },
+            { key: 'skemaKompensasi', label: 'Skema Kompensasi Branding', span: 12, type: 'textarea' },
+        ]
+    },
+    {
+        title: 'Data Rekening', icon: CreditCard, color: '#f59e0b',
+        fields: [
+            { key: 'noRekening', label: 'No Rekening Kantin', span: 6 },
+            { key: 'namaBank', label: 'Nama Bank', span: 6 },
+            { key: 'rekeningAtasNama', label: 'Rekening Atas Nama', span: 12 },
+        ]
+    },
+    {
+        title: 'Penilaian & Insight', icon: Gauge, color: '#8b5cf6',
+        fields: [
+            { key: 'jarakHomebase', label: 'Jarak Homebase ke Sekolah', span: 6 },
+            { key: 'dukunganSekolah', label: 'Dukungan / Kooperasi Pihak Sekolah', span: 6 },
+            { key: 'komitmenPedagang', label: 'Komitmen Pedagang & Target Order', span: 6 },
+            { key: 'potensiTraffic', label: 'Potensi Traffic Siswa', span: 6 },
+            { key: 'programMBG', label: 'Sasaran Program MBG?', span: 6, type: 'select', options: ['Ya', 'Tidak', 'Belum Tahu'] },
+            { key: 'potensiDayaBeli', label: 'Potensi Daya Beli Kantin', span: 6 },
+            { key: 'kesiapanChiller', label: 'Kesiapan Chiller', span: 6 },
+            { key: 'riwayatProgram', label: 'Riwayat Program / Retensi', span: 6 },
+            { key: 'kesiapanChillerDetail', label: 'Kesiapan Chiller (3 Indikator: listrik stabil, chiller bukan kulkas tertutup, tempat aman)', span: 12, type: 'textarea' },
+            { key: 'insightKhusus', label: 'Insight Khusus', span: 12, type: 'textarea' },
+        ]
+    },
+    {
+        title: 'Branding - Stiker Chiller', icon: Sticker, color: '#ec4899',
+        fields: [
+            { key: 'bisaStikerChiller', label: 'Bisa Pasang Stiker Chiller?', span: 6, type: 'select', options: ['BISA', 'TIDAK BISA'] },
+            { key: 'alasanTidakStiker', label: 'Alasan Tidak Bisa Pasang', span: 6 },
+        ]
+    },
+    {
+        title: 'Branding - Banner Kantin', icon: Flag, color: '#f97316',
+        fields: [
+            { key: 'bisaBanner', label: 'Bisa Pasang Banner?', span: 6, type: 'select', options: ['BISA', 'TIDAK BISA'] },
+            { key: 'posisiBanner', label: 'Posisi Pasang Banner', span: 6 },
+            { key: 'ukuranBanner', label: 'Ukuran Banner', span: 6 },
+            { key: 'alasanTidakBanner', label: 'Alasan Tidak Bisa Pasang', span: 6 },
+        ]
+    },
+    {
+        title: 'Branding - Taplak Meja', icon: LayoutGrid, color: '#14b8a6',
+        fields: [
+            { key: 'ketersediaanMeja', label: 'Ketersediaan Meja Kantin', span: 6 },
+            { key: 'bisaTaplak', label: 'Bisa Pasang Taplak?', span: 6, type: 'select', options: ['BISA', 'TIDAK BISA'] },
+            { key: 'jumlahTaplak', label: 'Jumlah Taplak Diperlukan', span: 4, type: 'number' },
+            { key: 'ukuranTaplak', label: 'Ukuran Taplak', span: 4 },
+            { key: 'alasanTidakTaplak', label: 'Alasan Tidak Bisa Pasang', span: 4 },
+        ]
+    },
+    {
+        title: 'Branding - Floor Mat', icon: Grid3x3, color: '#6366f1',
+        fields: [
+            { key: 'bisaFloorMat', label: 'Bisa Pasang Floor Mat?', span: 6, type: 'select', options: ['BISA', 'TIDAK BISA'] },
+            { key: 'alasanTidakFloorMat', label: 'Alasan Tidak Bisa Pasang', span: 6 },
+        ]
+    },
+];
+
+const SKOR_FIELDS = [
+    { key: 'skorJarak', label: 'Skor Jarak Homebase' },
+    { key: 'skorDukungan', label: 'Skor Dukungan Sekolah' },
+    { key: 'skorKomitmen', label: 'Skor Komitmen Pedagang' },
+    { key: 'skorTraffic', label: 'Skor Potensi Traffic' },
+    { key: 'skorMBG', label: 'Skor Program MBG' },
+    { key: 'skorDayaBeli', label: 'Skor Potensi Daya Beli' },
+    { key: 'skorChiller', label: 'Skor Kesiapan Chiller' },
+    { key: 'skorRiwayat', label: 'Skor Riwayat Program' },
+];
+
+const ADD_PHOTO_FIELDS = [
+    { linkKey: 'linkAbsenSurvey', imgKey: 'imgAbsenSurvey', label: 'Foto Absen Survey' },
+    { linkKey: 'linkFotoKantin', imgKey: 'imgFotoKantin', label: 'Foto Kantin' },
+    { linkKey: 'linkFotoStiker', imgKey: 'imgFotoStiker', label: 'Foto Posisi Stiker Chiller' },
+    { linkKey: 'linkFotoBanner', imgKey: 'imgFotoBanner', label: 'Foto Posisi Banner' },
+    { linkKey: 'linkFotoTaplak', imgKey: 'imgFotoTaplak', label: 'Foto Posisi Taplak Meja' },
+    { linkKey: 'linkFotoFloorMat', imgKey: 'imgFotoFloorMat', label: 'Foto Posisi Floor Mat' },
+];
+
+const getEmptySurveyForm = (user) => {
+    const now = new Date();
+    const base = {
+        tanggal: formatDMY(now), bulan: getNamaBulan(now), tahun: String(now.getFullYear()),
+        userid: user?.userid || '', namaPersonil: user?.nama || '', role: user?.role || '', area: user?.area || '',
+        namaSekolah: '', kantinName: '', alamatLengkap: '', kecamatan: '', kelurahan: '',
+        bertemuDengan: '', sebagai: '', noTlp: '', pemilikTinggal: '', tagLokasi: '',
+        tertarik: '', alasanTidakTertarik: '', surveyProfile: '', pemberiIzinBranding: '', skemaKompensasi: '',
+        noRekening: '', namaBank: '', rekeningAtasNama: '',
+        jarakHomebase: '', dukunganSekolah: '', komitmenPedagang: '', potensiTraffic: '', programMBG: '',
+        potensiDayaBeli: '', kesiapanChiller: '', riwayatProgram: '', kesiapanChillerDetail: '', insightKhusus: '',
+        bisaStikerChiller: '', fotoPosisiStiker: '', alasanTidakStiker: '',
+        bisaBanner: '', posisiBanner: '', fotoPosisiBanner: '', ukuranBanner: '', alasanTidakBanner: '',
+        ketersediaanMeja: '', bisaTaplak: '', jumlahTaplak: '', ukuranTaplak: '', fotoPosisiTaplak: '', alasanTidakTaplak: '',
+        bisaFloorMat: '', fotoPosisiFloorMat: '', alasanTidakFloorMat: '',
+        skorJarak: '', skorDukungan: '', skorKomitmen: '', skorTraffic: '', skorMBG: '', skorDayaBeli: '', skorChiller: '', skorRiwayat: '',
+        totalSkor: 0, gradeSekolah: '-',
+        linkAbsenSurvey: '', imgAbsenSurvey: '',
+        linkFotoKantin: '', imgFotoKantin: '',
+        linkFotoStiker: '', imgFotoStiker: '',
+        linkFotoBanner: '', imgFotoBanner: '',
+        linkFotoTaplak: '', imgFotoTaplak: '',
+        linkFotoFloorMat: '', imgFotoFloorMat: '',
+    };
+    return base;
 };
 
 // ===== PILL BUTTON =====
@@ -98,6 +250,9 @@ const SortIcon = () => (
 );
 
 export default function SurveiManagement() {
+    const currentUser = useMemo(() => getCurrentUser(), []);
+    const isViewer = currentUser?.role === 'Viewer';
+
     const [surveiData, setSurveiData] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
@@ -119,11 +274,17 @@ export default function SurveiManagement() {
             const saved = localStorage.getItem(STORAGE_KEY);
             if (saved) { const parsed = JSON.parse(saved); if (Array.isArray(parsed)) return ALL_SURVEY_KEYS.filter(k => parsed.includes(k)); }
         } catch { /* ignore */ }
-        return ALL_SURVEY_KEYS.slice(0, 20); // Default: 20 kolom pertama
+        return ALL_SURVEY_KEYS.slice(0, 20);
     });
     const [columnAnchor, setColumnAnchor] = useState(null);
     const [columnSearch, setColumnSearch] = useState('');
     const columnOpen = Boolean(columnAnchor);
+
+    // ===== STATE ADD SURVEI =====
+    const [addDialogOpen, setAddDialogOpen] = useState(false);
+    const [addLoading, setAddLoading] = useState(false);
+    const [addError, setAddError] = useState('');
+    const [addForm, setAddForm] = useState(() => getEmptySurveyForm(getCurrentUser()));
 
     useEffect(() => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(visibleKeys)); } catch { /* ignore */ } }, [visibleKeys]);
 
@@ -198,6 +359,76 @@ export default function SurveiManagement() {
         return { total, tertarik, tidakTertarik, reschedule, avgSkor };
     }, [filteredSurvei]);
 
+    // ===== ADD SURVEI HANDLERS =====
+    const openAddDialog = () => {
+        if (isViewer) { alert('Viewer tidak memiliki akses untuk menambah survei.'); return; }
+        setAddForm(getEmptySurveyForm(getCurrentUser()));
+        setAddError('');
+        setAddDialogOpen(true);
+    };
+
+    const handleAddChange = useCallback((field, value) => {
+        setAddForm(prev => {
+            const updated = { ...prev, [field]: value };
+            // Auto-fill IMG dari LINK saat URL valid
+            const imgKey = Object.entries(IMAGE_TO_LINK_MAPPING)
+                .find(([, linkKey]) => linkKey === field)?.[0];
+            if (imgKey && typeof value === 'string' && (value.startsWith('http') || value.startsWith('data:'))) {
+                updated[imgKey] = value;
+            }
+            // Auto-recalculate Total Skor & Grade
+            if (field.startsWith('skor') && field !== 'skor') {
+                updated.totalSkor = calculateTotalSkor(updated);
+                updated.gradeSekolah = calculateGrade(updated.totalSkor);
+            }
+            return updated;
+        });
+    }, []);
+
+    const handlePhotoUpload = (e, linkKey, imgKey) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        if (!file.type.startsWith('image/')) { alert('File harus berupa gambar.'); return; }
+        if (file.size > 5 * 1024 * 1024) { alert('Ukuran file maksimal 5MB.'); return; }
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+            const url = ev.target.result;
+            setAddForm(prev => ({ ...prev, [linkKey]: url, [imgKey]: url }));
+        };
+        reader.readAsDataURL(file);
+        e.target.value = '';
+    };
+
+    const handleSaveAdd = async () => {
+        setAddError('');
+        if (!addForm.namaSekolah || !addForm.kantinName || !addForm.tertarik) {
+            setAddError('Nama Sekolah, Nama Kantin, dan Status Tertarik wajib diisi!');
+            return;
+        }
+        setAddLoading(true);
+        try {
+            const now = new Date();
+            const totalSkor = calculateTotalSkor(addForm);
+            const payload = {
+                ...addForm,
+                timestamp: now.toISOString(),
+                totalSkor,
+                gradeSekolah: calculateGrade(totalSkor),
+                namaUploader: currentUser?.nama || '',
+                useridUploader: currentUser?.userid || '',
+                createdAt: now.toISOString(),
+            };
+            await set(push(ref(db, 'survei_data')), payload);
+            alert(`✅ Survei "${addForm.namaSekolah}" berhasil ditambahkan!`);
+            setAddDialogOpen(false);
+            setAddForm(getEmptySurveyForm(getCurrentUser()));
+        } catch (err) {
+            setAddError('Gagal menyimpan: ' + err.message);
+        } finally {
+            setAddLoading(false);
+        }
+    };
+
     // ===== UPLOAD =====
     const handleDownloadTemplate = () => {
         const headers = SURVEY_COLUMNS.map(c => c.excel);
@@ -224,13 +455,11 @@ export default function SurveiManagement() {
                         const key = mapping[normalizeHeader(header)];
                         if (key) mapped[key] = row[header];
                     });
-                    // Auto-fill IMG dari LINK
                     Object.entries(IMAGE_TO_LINK_MAPPING).forEach(([imgKey, linkKey]) => {
                         if (mapped[linkKey] && typeof mapped[linkKey] === 'string' && mapped[linkKey].startsWith('http')) {
                             mapped[imgKey] = mapped[linkKey];
                         }
                     });
-                    // Auto-calculate Total Skor & Grade
                     if (!mapped.totalSkor) mapped.totalSkor = calculateTotalSkor(mapped);
                     if (!mapped.gradeSekolah) mapped.gradeSekolah = calculateGrade(mapped.totalSkor);
                     if (!mapped.timestamp) mapped.timestamp = new Date().toISOString();
@@ -246,14 +475,14 @@ export default function SurveiManagement() {
     const handleSaveToFirebase = async () => {
         if (previewData.length === 0) return;
         setUploading(true); setUploadProgress(0); setUploadError('');
-        const currentUser = getCurrentUser();
+        const user = getCurrentUser();
         try {
             const surveiRef = ref(db, 'survei_data');
             for (let i = 0; i < previewData.length; i++) {
                 const dataWithUser = {
                     ...previewData[i],
-                    namaUploader: currentUser?.nama || '',
-                    useridUploader: currentUser?.userid || '',
+                    namaUploader: user?.nama || '',
+                    useridUploader: user?.userid || '',
                     createdAt: new Date().toISOString(),
                 };
                 await set(push(surveiRef), dataWithUser);
@@ -284,47 +513,26 @@ export default function SurveiManagement() {
     // ===== RENDER HELPERS =====
     const renderCellValue = (col, value) => {
         if (value === null || value === undefined || value === '') return <span style={{ color: '#cbd5e1', fontSize: '0.75rem' }}>-</span>;
-
-        // Image type - show thumbnail
-        if (col.type === 'image' && typeof value === 'string' && value.startsWith('http')) {
+        if ((col.type === 'image' || col.type === 'url') && typeof value === 'string' && (value.startsWith('http') || value.startsWith('data:'))) {
             return (
                 <Box component="img" src={value} alt={col.label} onClick={() => setImagePreview(value)}
                     sx={{ width: 40, height: 40, objectFit: 'cover', borderRadius: '6px', cursor: 'pointer', border: '1px solid #e5e7eb', '&:hover': { opacity: 0.8, transform: 'scale(1.15)' }, transition: 'all 0.2s', display: 'block' }}
                     onError={(e) => { e.target.style.display = 'none'; }} />
             );
         }
-
-        // URL type - show "Lihat" link
-        if (col.type === 'url' && typeof value === 'string' && value.startsWith('http')) {
-            return (
-                <Box component="a" onClick={(e) => { e.preventDefault(); setImagePreview(value); }}
-                    sx={{ color: '#3b82f6', textDecoration: 'none', fontSize: '0.72rem', fontWeight: 500, cursor: 'pointer', '&:hover': { textDecoration: 'underline' } }}>
-                    Lihat
-                </Box>
-            );
-        }
-
-        // Grade - colored chip
         if (col.type === 'grade') {
             return <Chip label={value} size="small" color={getGradeColor(value)} sx={{ height: 22, fontSize: '0.7rem', fontWeight: 600, borderRadius: 999 }} />;
         }
-
-        // Tertarik - colored chip
         if (col.key === 'tertarik') {
             return <Chip label={value} size="small" color={getTertarikColor(value)} sx={{ height: 22, fontSize: '0.7rem', fontWeight: 600, borderRadius: 999 }} />;
         }
-
-        // Number
         if (col.type === 'number') {
             const num = Number(value);
             return <span style={{ fontSize: '0.75rem', fontWeight: num > 0 ? 600 : 400, color: num > 0 ? '#374151' : '#9ca3af' }}>{num.toLocaleString('en-US')}</span>;
         }
-
-        // Date/Datetime
         if (col.type === 'date' || col.type === 'datetime') {
             return <span style={{ fontSize: '0.75rem' }}>{value}</span>;
         }
-
         const strVal = String(value);
         if (strVal.length > 28) {
             return <Tooltip title={strVal} arrow placement="top"><span style={{ cursor: 'help', fontSize: '0.75rem' }}>{strVal.substring(0, 28)}...</span></Tooltip>;
@@ -340,6 +548,69 @@ export default function SurveiManagement() {
     };
 
     const fieldStyle = { '& .MuiInputBase-root': { fontSize: '0.82rem', borderRadius: 999, bgcolor: 'background.paper' } };
+    const formFieldStyle = { '& .MuiInputBase-root': { fontSize: '0.82rem', borderRadius: 2 } };
+
+    // ===== RENDER FORM FIELD (Add) =====
+    const renderAddField = (f) => {
+        const value = addForm[f.key] ?? '';
+        const label = f.label;
+        if (f.type === 'select') {
+            return (
+                <FormControl fullWidth size="small" sx={formFieldStyle}>
+                    <Select value={value} onChange={(e) => handleAddChange(f.key, e.target.value)} displayEmpty
+                        sx={{ borderRadius: 2, bgcolor: f.disabled ? '#f3f4f6' : 'white' }}>
+                        <MenuItem value="" disabled>-- Pilih {label.replace(' *', '')} --</MenuItem>
+                        {f.options.map(opt => <MenuItem key={opt} value={opt}>{opt}</MenuItem>)}
+                    </Select>
+                </FormControl>
+            );
+        }
+        if (f.type === 'number') {
+            return (
+                <TextField fullWidth size="small" type="number" label={label} value={value}
+                    onChange={(e) => handleAddChange(f.key, e.target.value)}
+                    inputProps={{ min: 0 }} sx={formFieldStyle} />
+            );
+        }
+        if (f.type === 'textarea') {
+            return (
+                <TextField fullWidth size="small" label={label} value={value}
+                    onChange={(e) => handleAddChange(f.key, e.target.value)}
+                    multiline rows={2} sx={formFieldStyle} />
+            );
+        }
+        return (
+            <TextField fullWidth size="small" label={label} value={value}
+                onChange={(e) => handleAddChange(f.key, e.target.value)}
+                placeholder={f.placeholder || ''} disabled={f.disabled}
+                sx={{ ...formFieldStyle, ...(f.disabled ? { '& .MuiInputBase-input.Mui-disabled': { color: '#1A1A1A !important', WebkitTextFillColor: '#1A1A1A !important', opacity: 1, fontWeight: 500 } } : {}) }} />
+        );
+    };
+
+    // ===== RENDER PHOTO FIELD (Add) =====
+    const renderPhotoField = (pf) => (
+        <Grid size={{ xs: 12, sm: 6 }} key={pf.linkKey}>
+            <Typography sx={{ fontSize: '0.72rem', color: '#6b7280', mb: 0.5 }}>{pf.label}</Typography>
+            <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+                <Button variant="outlined" size="small" component="label" startIcon={<Camera size={15} />}
+                    sx={{ borderRadius: 2, borderColor: '#d1d5db', flexShrink: 0 }}>
+                    Upload
+                    <input type="file" hidden accept="image/*" onChange={(e) => handlePhotoUpload(e, pf.linkKey, pf.imgKey)} />
+                </Button>
+                <TextField fullWidth size="small" placeholder="atau paste URL https://..." value={addForm[pf.linkKey] || ''}
+                    onChange={(e) => handleAddChange(pf.linkKey, e.target.value)} sx={formFieldStyle} />
+                {addForm[pf.imgKey] && (
+                    <>
+                        <Box component="img" src={addForm[pf.imgKey]} alt={pf.label} onClick={() => setImagePreview(addForm[pf.imgKey])}
+                            sx={{ width: 50, height: 50, objectFit: 'cover', borderRadius: 2, border: '1px solid #e5e7eb', cursor: 'pointer', flexShrink: 0 }}
+                            onError={(e) => { e.target.style.display = 'none'; }} />
+                        <Button size="small" onClick={() => setAddForm(prev => ({ ...prev, [pf.linkKey]: '', [pf.imgKey]: '' }))}
+                            sx={{ color: '#ef4444', minWidth: 'auto' }}><X size={14} /></Button>
+                    </>
+                )}
+            </Box>
+        </Grid>
+    );
 
     if (loading) {
         return (
@@ -365,6 +636,10 @@ export default function SurveiManagement() {
                     <Typography variant="body2" sx={{ color: '#6b7280', mt: 0.5 }}>
                         Data survei kantin sekolah ({SURVEY_COLUMNS.length} kolom)
                     </Typography>
+                    {isViewer && (
+                        <Chip icon={<X size={12} />} label="Mode Viewer (Read-Only)" size="small"
+                            sx={{ mt: 0.5, height: 22, fontSize: '0.7rem', fontWeight: 600, borderRadius: 999, bgcolor: '#fef3c7', color: '#92400e' }} />
+                    )}
                 </Box>
             </Box>
 
@@ -372,6 +647,12 @@ export default function SurveiManagement() {
 
             <Paper sx={{ p: 3, mb: 2, bgcolor: 'white', borderRadius: 2 }}>
                 <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, mb: 2, flexWrap: 'wrap' }}>
+                    {!isViewer && (
+                        <Button variant="contained" size="small" startIcon={<Plus size={16} />} onClick={openAddDialog}
+                            sx={{ bgcolor: '#10b981', '&:hover': { bgcolor: '#059669' }, borderRadius: 999, px: 2 }}>
+                            Tambah Survei
+                        </Button>
+                    )}
                     <Button variant="outlined" size="small" startIcon={<Download size={15} />} onClick={handleDownloadTemplate} sx={{ borderColor: '#d1d5db', color: '#374151', borderRadius: 999, px: 2 }}>Template</Button>
                     <Button variant="outlined" size="small" startIcon={<Download size={15} />} onClick={handleExport} disabled={filteredSurvei.length === 0} sx={{ borderColor: '#10b981', color: '#10b981', bgcolor: 'rgba(16,185,129,0.04)', '&:hover': { bgcolor: 'rgba(16,185,129,0.08)' }, borderRadius: 999, px: 2 }}>Export</Button>
                     <Button variant="contained" size="small" startIcon={<Upload size={16} />} onClick={() => setUploadDialogOpen(true)} sx={{ bgcolor: '#3b82f6', '&:hover': { bgcolor: '#2563eb' }, borderRadius: 999, px: 2 }}>Upload Excel</Button>
@@ -473,7 +754,7 @@ export default function SurveiManagement() {
                                     </TableCell>
                                 </TableRow>
                             )) : (
-                                <TableRow><TableCell colSpan={visibleColumns.length + 2} align="center" sx={{ py: 8, color: '#9ca3af', fontSize: '0.85rem' }}>Tidak ada data survei. Upload file Excel untuk memulai.</TableCell></TableRow>
+                                <TableRow><TableCell colSpan={visibleColumns.length + 2} align="center" sx={{ py: 8, color: '#9ca3af', fontSize: '0.85rem' }}>Tidak ada data survei. Klik "Tambah Survei" atau upload file Excel.</TableCell></TableRow>
                             )}
                         </TableBody>
                     </Table>
@@ -492,6 +773,84 @@ export default function SurveiManagement() {
                 <Typography variant="caption" color="text.secondary">Halaman {page} dari {totalPages}</Typography>
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}><Info size={13} /> Kolom: {visibleKeys.length}/{SURVEY_COLUMNS.length} | Filter aktif: {activeFilterCount}</Typography>
             </Box>
+
+            {/* ===== DIALOG TAMBAH SURVEI ===== */}
+            <Dialog open={addDialogOpen} onClose={() => !addLoading && setAddDialogOpen(false)} maxWidth="md" fullWidth>
+                <DialogTitle sx={{ bgcolor: '#10b981', color: 'white', fontWeight: 700, display: 'flex', justifyContent: 'space-between', alignItems: 'center', py: 1.5 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}><Plus size={20} /> Tambah Survei Baru</Box>
+                    <IconButton size="small" onClick={() => setAddDialogOpen(false)} sx={{ color: 'white' }}><X size={20} /></IconButton>
+                </DialogTitle>
+                <DialogContent dividers sx={{ maxHeight: 620, overflow: 'auto' }}>
+                    {addError && <Alert severity="error" sx={{ mb: 2 }}>{addError}</Alert>}
+
+                    {ADD_SECTIONS.map((section) => {
+                        const SectionIcon = section.icon;
+                        return (
+                            <Box key={section.title} sx={{ mb: 3 }}>
+                                <Typography component="div" sx={{ fontWeight: 700, fontSize: '0.9rem', color: section.color, mb: 1.5, display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                                    <SectionIcon size={16} /> {section.title}
+                                </Typography>
+                                <Grid container spacing={1.5}>
+                                    {section.fields.map(f => (
+                                        <Grid size={{ xs: 12, sm: f.span >= 12 ? 12 : f.span >= 6 ? 6 : f.span }} key={f.key}>
+                                            {renderAddField(f)}
+                                        </Grid>
+                                    ))}
+                                </Grid>
+                            </Box>
+                        );
+                    })}
+
+                    {/* SKOR */}
+                    <Box sx={{ mb: 3 }}>
+                        <Typography component="div" sx={{ fontWeight: 700, fontSize: '0.9rem', color: '#0d9488', mb: 1.5, display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                            <Award size={16} /> Skor Penilaian (0-10)
+                        </Typography>
+                        <Grid container spacing={1.5}>
+                            {SKOR_FIELDS.map(sf => (
+                                <Grid size={{ xs: 6, sm: 3 }} key={sf.key}>
+                                    <TextField fullWidth size="small" type="number" label={sf.label} value={addForm[sf.key]}
+                                        onChange={(e) => handleAddChange(sf.key, e.target.value)}
+                                        inputProps={{ min: 0, max: 10 }} sx={formFieldStyle} />
+                                </Grid>
+                            ))}
+                        </Grid>
+                        <Paper sx={{ p: 2, bgcolor: '#f0fdfa', borderRadius: 2, border: '2px solid #99f6e4', mt: 1.5, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                <TrendingUp size={20} color="#0d9488" />
+                                <Typography sx={{ fontSize: '0.9rem', fontWeight: 700, color: '#134e4a' }}>TOTAL SKOR:</Typography>
+                                <Typography sx={{ fontSize: '1.4rem', fontWeight: 800, color: '#0d9488' }}>{addForm.totalSkor || 0}</Typography>
+                            </Box>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                <Typography sx={{ fontSize: '0.85rem', fontWeight: 600, color: '#134e4a' }}>Grade:</Typography>
+                                <Chip label={addForm.gradeSekolah || '-'} size="small" color={getGradeColor(addForm.gradeSekolah)}
+                                    sx={{ height: 28, fontWeight: 700, fontSize: '0.85rem', borderRadius: 999 }} />
+                            </Box>
+                        </Paper>
+                    </Box>
+
+                    {/* FOTO DOKUMENTASI */}
+                    <Box sx={{ mb: 1 }}>
+                        <Typography component="div" sx={{ fontWeight: 700, fontSize: '0.9rem', color: '#8b5cf6', mb: 1.5, display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                            <Camera size={16} /> Foto Dokumentasi
+                        </Typography>
+                        <Alert severity="info" sx={{ mb: 1.5, fontSize: '0.75rem' }}>
+                            Upload foto atau paste URL. Foto akan otomatis tersimpan di kolom LINK & IMG.
+                        </Alert>
+                        <Grid container spacing={1.5}>
+                            {ADD_PHOTO_FIELDS.map(renderPhotoField)}
+                        </Grid>
+                    </Box>
+                </DialogContent>
+                <DialogActions sx={{ p: 1.5, bgcolor: '#f9fafb' }}>
+                    <Button onClick={() => setAddDialogOpen(false)} disabled={addLoading} sx={{ borderRadius: 999, color: '#6b7280' }}>Batal</Button>
+                    <Button variant="contained" onClick={handleSaveAdd} disabled={addLoading}
+                        startIcon={addLoading ? <CircularProgress size={16} /> : <Save size={16} />}
+                        sx={{ bgcolor: '#10b981', '&:hover': { bgcolor: '#059669' }, borderRadius: 999, px: 2.5 }}>
+                        {addLoading ? 'Menyimpan...' : 'Simpan Survei'}
+                    </Button>
+                </DialogActions>
+            </Dialog>
 
             {/* UPLOAD DIALOG */}
             <Dialog open={uploadDialogOpen} onClose={() => !uploading && setUploadDialogOpen(false)} maxWidth="md" fullWidth>
@@ -560,12 +919,11 @@ export default function SurveiManagement() {
                                 <Grid size={{ xs: 12, sm: 6 }}><Typography sx={{ fontSize: '0.72rem', color: '#9ca3af' }}>Tertarik</Typography><Chip label={selectedRow.tertarik || '-'} size="small" color={getTertarikColor(selectedRow.tertarik)} sx={{ mt: 0.5, height: 24, fontWeight: 600, borderRadius: 999 }} /></Grid>
                             </Grid>
 
-                            {/* Foto-foto */}
                             <Typography sx={{ fontWeight: 700, fontSize: '0.85rem', color: '#8b5cf6', mb: 1, mt: 3 }}>📸 Dokumentasi Foto</Typography>
                             <Grid container spacing={1.5}>
                                 {PHOTO_FIELDS.map(field => {
                                     const val = selectedRow[field.key];
-                                    if (!val || !val.startsWith('http')) return null;
+                                    if (!val || (!val.startsWith('http') && !val.startsWith('data:'))) return null;
                                     return (
                                         <Grid size={{ xs: 12, sm: 6 }} key={field.key}>
                                             <Typography sx={{ fontSize: '0.72rem', color: '#6b7280', mb: 0.5 }}>{field.label}</Typography>
@@ -577,7 +935,6 @@ export default function SurveiManagement() {
                                 })}
                             </Grid>
 
-                            {/* Semua Data */}
                             <Typography sx={{ fontWeight: 700, fontSize: '0.85rem', color: '#10b981', mb: 1, mt: 3 }}>📊 Semua Data ({SURVEY_COLUMNS.length} Kolom)</Typography>
                             <Paper sx={{ p: 2, bgcolor: '#f9fafb', borderRadius: 2, border: '1px solid #e5e7eb' }}>
                                 <Grid container spacing={1}>
