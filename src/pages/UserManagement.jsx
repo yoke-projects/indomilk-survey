@@ -15,7 +15,7 @@ const ALL_PAGES = [
     { key: 'survei', label: 'Manage Survei', icon: '📋' },
     { key: 'po-management', label: 'PO Management', icon: '🛒' },
     { key: 'tertarik-po', label: 'Tertarik & PO', icon: '🎯' },
-    { key: 'po-terkirim', label: 'PO Terkirim', icon: '🚚' },
+    { key: 'po-kirim', label: 'PO Terkirim', icon: '🚚' },
     { key: 'posm', label: 'POSM', icon: '📦' },
     { key: 'absensi', label: 'Absensi', icon: '📅' },
     { key: 'personil', label: 'Manage Personil', icon: '👥' },
