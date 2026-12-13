@@ -666,7 +666,7 @@ export default function Dashboard() {
                         <Box sx={{ width: 32, height: 32, borderRadius: 2, bgcolor: COLORS.bg.primary, color: COLORS.primary, display: 'grid', placeItems: 'center' }}>
                             <Filter size={16} />
                         </Box>
-                        <Typography fontWeight={700} color="#0f172a" sx={{ fontSize: '0.95rem' }}>Filter Dashboard</Typography>
+                        <Typography fontWeight={700} color="#0f172a" sx={{ fontSize: '0.95rem' }}>Filter</Typography>
                         <Chip size="small" label={`${filterCount} filter aktif`} sx={{ bgcolor: filterCount > 0 ? COLORS.primary : '#f1f5f9', color: filterCount > 0 ? 'white' : '#64748b', fontWeight: 600, height: 22 }} />
                     </Stack>
 
@@ -874,7 +874,7 @@ export default function Dashboard() {
             {/* CHARTS ROW 2 */}
             <Grid container spacing={2} sx={{ mb: 3 }}>
                 <Grid size={{ xs: 12, md: 7 }}>
-                    <ChartCard title="Top 5 Area by PO Volume" subtitle="Perbandingan PO vs Terkirim per area" icon={Building2}>
+                    <ChartCard title="PO Volume by Area" subtitle="Perbandingan PO vs Terkirim per area" icon={Building2}>
                         <Box sx={{ height: 300 }}>
                             <ResponsiveContainer width="100%" height="100%">
                                 <BarChart data={topAreaData} layout="vertical" barGap={4}>
@@ -923,7 +923,7 @@ export default function Dashboard() {
                     <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1} sx={{ mb: 2 }}>
                         <Box>
                             <Typography fontWeight={800} color="#0f172a" sx={{ fontSize: '1.1rem', letterSpacing: '-0.02em' }}>Summary PO & Distribusi per Area</Typography>
-                            <Typography variant="caption" color="text.secondary" sx={{ mt: 0.25, display: 'block' }}>Karton dihitung dari konversi PCS per kategori produk.</Typography>
+
                         </Box>
                         <Chip size="small" color="primary" variant="outlined" label={`${summary.rows.length} area`} sx={{ alignSelf: 'center', fontWeight: 600 }} />
                     </Stack>
@@ -1371,12 +1371,7 @@ export default function Dashboard() {
                         </Table>
                     </TableContainer>
 
-                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5, fontStyle: 'italic', fontSize: '0.72rem' }}>
-                        Catatan: Konversi karton → UHT: 40 PCS/karton, Botol Cair: 24 PCS/karton, Yogurt: 24 PCS/karton.
-                        Data dikelompokkan per kombinasi Nama Sekolah + Nama Kantin.
-                        <br />
-                        <strong>GAP</strong> = kantin yang sudah ada pengiriman, tapi jumlah PO masih lebih besar dari Terkirim.
-                    </Typography>
+
                 </CardContent>
             </Card>
 
