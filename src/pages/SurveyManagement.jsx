@@ -12,25 +12,25 @@ import {
     Filter, RotateCcw, ChevronDown, ChevronUp,
     Columns3, Search as SearchIcon, BarChart3, TrendingUp, CheckCircle, XCircle, Clock,
     Plus, Save, Camera, Award, Building2, MapPin, FileText, CreditCard,
-    Gauge, Sticker, Flag, LayoutGrid, Grid3x3, User
+    Gauge, Sticker, Flag, LayoutGrid, Grid3x3, User, Edit, School
 } from 'lucide-react';
-import { ref, onValue, push, set, remove } from 'firebase/database';
+import { ref, onValue, push, set, remove, update } from 'firebase/database';
 import { db } from '../firebase';
 import * as XLSX from 'xlsx';
 import { saveAs } from 'file-saver';
+import toast from 'react-hot-toast';
 import {
     SURVEY_COLUMNS, IMAGE_TO_LINK_MAPPING, calculateGrade, calculateTotalSkor,
-    buildExcelMapping, normalizeHeader, PHOTO_FIELDS
+    buildExcelMapping, normalizeHeader, PHOTO_FIELDS, KATEGORI_OPTIONS
 } from '../utils/surveyColumns';
 
 const ROWS_PER_PAGE = 25;
 const STORAGE_KEY = 'indomilk_survei_visible_columns';
 const ALL_SURVEY_KEYS = SURVEY_COLUMNS.map(c => c.key);
 
+// ===== FIX: Tambah field kategori =====
 const EMPTY_FILTER = {
-    namaSekolah: '', kantinName: '', area: '', namaPersonil: '', userid: '',
-    role: '', grade: '', tertarik: '', bulan: '', tahun: '',
-    tanggalDari: '', tanggalSampai: ''
+    namaSekolah: '', kantinName: '', area: '', namaPersonil: '', kategori: ''
 };
 
 const getCurrentUser = () => {
@@ -74,7 +74,7 @@ const getGradeColor = (grade) => {
     return 'default';
 };
 
-// ===== KONFIGURASI FORM ADD SURVEI =====
+// ===== KONFIGURASI FORM =====
 const ADD_SECTIONS = [
     {
         title: 'Informasi Umum', icon: User, color: '#64748b',
@@ -89,8 +89,9 @@ const ADD_SECTIONS = [
         ]
     },
     {
-        title: 'Identitas Sekolah & Kantin', icon: Building2, color: '#3b82f6',
+        title: 'Kategori & Identitas Sekolah', icon: School, color: '#3b82f6',
         fields: [
+            { key: 'kategori', label: 'Kategori Sekolah *', span: 6, type: 'select', options: KATEGORI_OPTIONS, required: true },
             { key: 'namaSekolah', label: 'Nama Sekolah *', span: 6, required: true },
             { key: 'kantinName', label: 'Nama Kantin *', span: 6, required: true },
             { key: 'alamatLengkap', label: 'Alamat Lengkap Sekolah', span: 12, type: 'textarea' },
@@ -137,7 +138,7 @@ const ADD_SECTIONS = [
             { key: 'potensiDayaBeli', label: 'Potensi Daya Beli Kantin', span: 6 },
             { key: 'kesiapanChiller', label: 'Kesiapan Chiller', span: 6 },
             { key: 'riwayatProgram', label: 'Riwayat Program / Retensi', span: 6 },
-            { key: 'kesiapanChillerDetail', label: 'Kesiapan Chiller (3 Indikator: listrik stabil, chiller bukan kulkas tertutup, tempat aman)', span: 12, type: 'textarea' },
+            { key: 'kesiapanChillerDetail', label: 'Kesiapan Chiller (3 Indikator)', span: 12, type: 'textarea' },
             { key: 'insightKhusus', label: 'Insight Khusus', span: 12, type: 'textarea' },
         ]
     },
@@ -198,9 +199,10 @@ const ADD_PHOTO_FIELDS = [
 
 const getEmptySurveyForm = (user) => {
     const now = new Date();
-    const base = {
+    return {
         tanggal: formatDMY(now), bulan: getNamaBulan(now), tahun: String(now.getFullYear()),
         userid: user?.userid || '', namaPersonil: user?.nama || '', role: user?.role || '', area: user?.area || '',
+        kategori: '',
         namaSekolah: '', kantinName: '', alamatLengkap: '', kecamatan: '', kelurahan: '',
         bertemuDengan: '', sebagai: '', noTlp: '', pemilikTinggal: '', tagLokasi: '',
         tertarik: '', alasanTidakTertarik: '', surveyProfile: '', pemberiIzinBranding: '', skemaKompensasi: '',
@@ -220,7 +222,6 @@ const getEmptySurveyForm = (user) => {
         linkFotoTaplak: '', imgFotoTaplak: '',
         linkFotoFloorMat: '', imgFotoFloorMat: '',
     };
-    return base;
 };
 
 // ===== PILL BUTTON =====
@@ -251,7 +252,9 @@ const SortIcon = () => (
 
 export default function SurveiManagement() {
     const currentUser = useMemo(() => getCurrentUser(), []);
-    const isViewer = currentUser?.role === 'Viewer';
+    const normalizedRole = String(currentUser?.role || '').trim().toLowerCase();
+    const isViewer = normalizedRole === 'viewer';
+    const canEdit = ['admin', 'editor', 'edittor'].includes(normalizedRole);
 
     const [surveiData, setSurveiData] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -286,6 +289,13 @@ export default function SurveiManagement() {
     const [addError, setAddError] = useState('');
     const [addForm, setAddForm] = useState(() => getEmptySurveyForm(getCurrentUser()));
 
+    // ===== STATE EDIT SURVEI =====
+    const [editDialogOpen, setEditDialogOpen] = useState(false);
+    const [editLoading, setEditLoading] = useState(false);
+    const [editError, setEditError] = useState('');
+    const [editId, setEditId] = useState('');
+    const [editForm, setEditForm] = useState(() => getEmptySurveyForm(getCurrentUser()));
+
     useEffect(() => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(visibleKeys)); } catch { /* ignore */ } }, [visibleKeys]);
 
     const visibleColumns = useMemo(() => SURVEY_COLUMNS.filter(c => visibleKeys.includes(c.key)), [visibleKeys]);
@@ -315,15 +325,16 @@ export default function SurveiManagement() {
         return () => unsubscribe();
     }, []);
 
-    // ===== FILTER =====
+    // ===== FILTER (5 FIELD) =====
     const handleFilterChange = useCallback((field, value) => { setFilterDraft(prev => ({ ...prev, [field]: value })); }, []);
-    const handleApplyFilter = useCallback(() => { setActiveFilter({ ...filterDraft }); setPage(1); }, [filterDraft]);
-    const handleResetFilter = useCallback(() => { setFilterDraft({ ...EMPTY_FILTER }); setActiveFilter({ ...EMPTY_FILTER }); setPage(1); }, []);
+    const handleApplyFilter = useCallback(() => { setActiveFilter({ ...filterDraft }); setPage(1); toast.success('✅ Filter diterapkan!'); }, [filterDraft]);
+    const handleResetFilter = useCallback(() => { setFilterDraft({ ...EMPTY_FILTER }); setActiveFilter({ ...EMPTY_FILTER }); setPage(1); toast('🔄 Filter direset', { icon: '🔄' }); }, []);
 
     const activeFilterCount = useMemo(() =>
         Object.values(activeFilter).filter(v => v !== '' && v !== null && v !== undefined).length,
     [activeFilter]);
 
+    // ===== FIX: Tambah filter kategori =====
     const filteredSurvei = useMemo(() => {
         return surveiData.filter(s => {
             const f = activeFilter;
@@ -331,17 +342,8 @@ export default function SurveiManagement() {
             if (f.kantinName && !(s.kantinName || '').toLowerCase().includes(f.kantinName.toLowerCase())) return false;
             if (f.area && !(s.area || '').toLowerCase().includes(f.area.toLowerCase())) return false;
             if (f.namaPersonil && !(s.namaPersonil || '').toLowerCase().includes(f.namaPersonil.toLowerCase())) return false;
-            if (f.userid && !(s.userid || '').toLowerCase().includes(f.userid.toLowerCase())) return false;
-            if (f.role && s.role !== f.role) return false;
-            if (f.grade && s.gradeSekolah !== f.grade) return false;
-            if (f.tertarik && s.tertarik !== f.tertarik) return false;
-            if (f.bulan && s.bulan !== f.bulan) return false;
-            if (f.tahun && String(s.tahun) !== String(f.tahun)) return false;
-            if (f.tanggalDari || f.tanggalSampai) {
-                const tgl = new Date(s.tanggal);
-                if (f.tanggalDari && tgl && tgl < new Date(f.tanggalDari)) return false;
-                if (f.tanggalSampai && tgl && tgl > new Date(f.tanggalSampai)) return false;
-            }
+            // FIX: Filter kategori
+            if (f.kategori && s.kategori !== f.kategori) return false;
             return true;
         });
     }, [surveiData, activeFilter]);
@@ -349,19 +351,18 @@ export default function SurveiManagement() {
     const totalPages = Math.ceil(filteredSurvei.length / ROWS_PER_PAGE) || 1;
     const paginatedSurvei = filteredSurvei.slice((page - 1) * ROWS_PER_PAGE, page * ROWS_PER_PAGE);
 
-    // ===== STATS =====
+    // ===== STATS (FIX: Hapus Avg Skor) =====
     const stats = useMemo(() => {
         const total = filteredSurvei.length;
         const tertarik = filteredSurvei.filter(s => isTertarik(s.tertarik)).length;
         const tidakTertarik = filteredSurvei.filter(s => isTidakTertarik(s.tertarik)).length;
         const reschedule = filteredSurvei.filter(s => isReschedule(s.tertarik)).length;
-        const avgSkor = total > 0 ? (filteredSurvei.reduce((sum, s) => sum + (Number(s.totalSkor) || 0), 0) / total).toFixed(1) : 0;
-        return { total, tertarik, tidakTertarik, reschedule, avgSkor };
+        return { total, tertarik, tidakTertarik, reschedule };
     }, [filteredSurvei]);
 
-    // ===== ADD SURVEI HANDLERS =====
+    // ===== ADD HANDLERS =====
     const openAddDialog = () => {
-        if (isViewer) { alert('Viewer tidak memiliki akses untuk menambah survei.'); return; }
+        if (isViewer) { toast.error('Viewer tidak memiliki akses untuk menambah survei.'); return; }
         setAddForm(getEmptySurveyForm(getCurrentUser()));
         setAddError('');
         setAddDialogOpen(true);
@@ -370,13 +371,10 @@ export default function SurveiManagement() {
     const handleAddChange = useCallback((field, value) => {
         setAddForm(prev => {
             const updated = { ...prev, [field]: value };
-            // Auto-fill IMG dari LINK saat URL valid
-            const imgKey = Object.entries(IMAGE_TO_LINK_MAPPING)
-                .find(([, linkKey]) => linkKey === field)?.[0];
+            const imgKey = Object.entries(IMAGE_TO_LINK_MAPPING).find(([, linkKey]) => linkKey === field)?.[0];
             if (imgKey && typeof value === 'string' && (value.startsWith('http') || value.startsWith('data:'))) {
                 updated[imgKey] = value;
             }
-            // Auto-recalculate Total Skor & Grade
             if (field.startsWith('skor') && field !== 'skor') {
                 updated.totalSkor = calculateTotalSkor(updated);
                 updated.gradeSekolah = calculateGrade(updated.totalSkor);
@@ -385,15 +383,15 @@ export default function SurveiManagement() {
         });
     }, []);
 
-    const handlePhotoUpload = (e, linkKey, imgKey) => {
+    const handlePhotoUpload = (e, linkKey, imgKey, setFormFn) => {
         const file = e.target.files[0];
         if (!file) return;
-        if (!file.type.startsWith('image/')) { alert('File harus berupa gambar.'); return; }
-        if (file.size > 5 * 1024 * 1024) { alert('Ukuran file maksimal 5MB.'); return; }
+        if (!file.type.startsWith('image/')) { toast.error('File harus berupa gambar.'); return; }
+        if (file.size > 5 * 1024 * 1024) { toast.error('Ukuran file maksimal 5MB.'); return; }
         const reader = new FileReader();
         reader.onload = (ev) => {
             const url = ev.target.result;
-            setAddForm(prev => ({ ...prev, [linkKey]: url, [imgKey]: url }));
+            setFormFn(prev => ({ ...prev, [linkKey]: url, [imgKey]: url }));
         };
         reader.readAsDataURL(file);
         e.target.value = '';
@@ -419,13 +417,74 @@ export default function SurveiManagement() {
                 createdAt: now.toISOString(),
             };
             await set(push(ref(db, 'survei_data')), payload);
-            alert(`✅ Survei "${addForm.namaSekolah}" berhasil ditambahkan!`);
+            toast.success(`✅ Survei "${addForm.namaSekolah}" berhasil ditambahkan!`);
             setAddDialogOpen(false);
             setAddForm(getEmptySurveyForm(getCurrentUser()));
         } catch (err) {
             setAddError('Gagal menyimpan: ' + err.message);
         } finally {
             setAddLoading(false);
+        }
+    };
+
+    // ===== EDIT HANDLERS =====
+    const openEditDialog = (row) => {
+        if (!canEdit) { toast.error('Hanya Admin/Editor yang bisa mengedit.'); return; }
+        setEditId(row.id);
+        setEditForm({ ...getEmptySurveyForm(currentUser), ...row });
+        setEditError('');
+        setEditDialogOpen(true);
+    };
+
+    const handleEditChange = useCallback((field, value) => {
+        setEditForm(prev => {
+            const updated = { ...prev, [field]: value };
+            const imgKey = Object.entries(IMAGE_TO_LINK_MAPPING).find(([, linkKey]) => linkKey === field)?.[0];
+            if (imgKey && typeof value === 'string' && (value.startsWith('http') || value.startsWith('data:'))) {
+                updated[imgKey] = value;
+            }
+            if (field.startsWith('skor') && field !== 'skor') {
+                updated.totalSkor = calculateTotalSkor(updated);
+                updated.gradeSekolah = calculateGrade(updated.totalSkor);
+            }
+            return updated;
+        });
+    }, []);
+
+    const handleSaveEdit = async () => {
+        setEditError('');
+        if (!editForm.namaSekolah || !editForm.kantinName || !editForm.tertarik) {
+            setEditError('Nama Sekolah, Nama Kantin, dan Status Tertarik wajib diisi!');
+            return;
+        }
+        setEditLoading(true);
+        try {
+            const totalSkor = calculateTotalSkor(editForm);
+            const payload = {
+                ...editForm,
+                totalSkor,
+                gradeSekolah: calculateGrade(totalSkor),
+                updatedAt: new Date().toISOString(),
+                updatedBy: currentUser?.nama || '',
+            };
+            await update(ref(db, `survei_data/${editId}`), payload);
+            toast.success(`✅ Survei "${editForm.namaSekolah}" berhasil diupdate!`);
+            setEditDialogOpen(false);
+        } catch (err) {
+            setEditError('Gagal mengupdate: ' + err.message);
+        } finally {
+            setEditLoading(false);
+        }
+    };
+
+    // ===== DELETE =====
+    const handleDelete = async (id, namaSekolah) => {
+        if (isViewer) { toast.error('Viewer tidak memiliki akses menghapus.'); return; }
+        if (window.confirm(`Yakin ingin menghapus survei "${namaSekolah}"?`)) {
+            try {
+                await remove(ref(db, `survei_data/${id}`));
+                toast.success('🗑️ Data survei berhasil dihapus!');
+            } catch { toast.error('Gagal menghapus data.'); }
         }
     };
 
@@ -437,6 +496,7 @@ export default function SurveiManagement() {
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, ws, 'Template Survei');
         saveAs(new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/octet-stream' }), 'Template_Survei_Indomilk.xlsx');
+        toast.success('📄 Template berhasil di-download!');
     };
 
     const handleFileSelect = (e) => {
@@ -488,26 +548,26 @@ export default function SurveiManagement() {
                 await set(push(surveiRef), dataWithUser);
                 setUploadProgress(Math.round(((i + 1) / previewData.length) * 100));
             }
+            toast.success(`✅ ${previewData.length} data survei berhasil disimpan!`);
             setUploadDialogOpen(false); setPreviewData([]); setPage(1);
         } catch (err) { setUploadError('Gagal menyimpan: ' + err.message); }
         finally { setUploading(false); }
     };
 
-    const handleDelete = async (id) => {
-        if (window.confirm('Yakin ingin menghapus data survei ini?')) {
-            try { await remove(ref(db, `survei_data/${id}`)); } catch { alert('Gagal menghapus data.'); }
-        }
-    };
-
     // ===== EXPORT =====
     const handleExport = () => {
-        if (filteredSurvei.length === 0) { alert('Tidak ada data untuk di-export.'); return; }
-        const exportData = filteredSurvei.map(s => { const row = {}; SURVEY_COLUMNS.forEach(col => { row[col.excel] = s[col.key] ?? ''; }); return row; });
+        if (filteredSurvei.length === 0) { toast.error('Tidak ada data untuk di-export.'); return; }
+        const exportData = filteredSurvei.map(s => {
+            const row = {};
+            SURVEY_COLUMNS.forEach(col => { row[col.excel] = s[col.key] ?? ''; });
+            return row;
+        });
         const ws = XLSX.utils.json_to_sheet(exportData);
         ws['!cols'] = SURVEY_COLUMNS.map(c => ({ wch: Math.max(15, c.excel.length + 2) }));
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, ws, 'Data Survei');
         saveAs(new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/octet-stream' }), `Data_Survei_${new Date().toISOString().split('T')[0]}.xlsx`);
+        toast.success(`✅ Berhasil export ${filteredSurvei.length} data survei!`);
     };
 
     // ===== RENDER HELPERS =====
@@ -525,6 +585,10 @@ export default function SurveiManagement() {
         }
         if (col.key === 'tertarik') {
             return <Chip label={value} size="small" color={getTertarikColor(value)} sx={{ height: 22, fontSize: '0.7rem', fontWeight: 600, borderRadius: 999 }} />;
+        }
+        if (col.key === 'kategori') {
+            const colorMap = { 'Prioritas': '#4EC1A2', 'Others': '#A3B8AF' };
+            return <Chip label={value} size="small" sx={{ height: 22, fontSize: '0.7rem', fontWeight: 600, borderRadius: 999, bgcolor: `${colorMap[value] || '#6b7280'}15`, color: colorMap[value] || '#6b7280', border: `1px solid ${colorMap[value] || '#6b7280'}40` }} />;
         }
         if (col.type === 'number') {
             const num = Number(value);
@@ -544,20 +608,21 @@ export default function SurveiManagement() {
         if (col.type === 'image' || col.type === 'url') return 60;
         if (col.type === 'number') return 70;
         if (col.type === 'date' || col.type === 'datetime') return 100;
+        if (col.key === 'kategori') return 90;
         return 100;
     };
 
     const fieldStyle = { '& .MuiInputBase-root': { fontSize: '0.82rem', borderRadius: 999, bgcolor: 'background.paper' } };
     const formFieldStyle = { '& .MuiInputBase-root': { fontSize: '0.82rem', borderRadius: 2 } };
 
-    // ===== RENDER FORM FIELD (Add) =====
-    const renderAddField = (f) => {
-        const value = addForm[f.key] ?? '';
+    // ===== RENDER FORM FIELD =====
+    const renderFormField = (f, form, onFormChange) => {
+        const value = form[f.key] ?? '';
         const label = f.label;
         if (f.type === 'select') {
             return (
                 <FormControl fullWidth size="small" sx={formFieldStyle}>
-                    <Select value={value} onChange={(e) => handleAddChange(f.key, e.target.value)} displayEmpty
+                    <Select value={value} onChange={(e) => onFormChange(f.key, e.target.value)} displayEmpty
                         sx={{ borderRadius: 2, bgcolor: f.disabled ? '#f3f4f6' : 'white' }}>
                         <MenuItem value="" disabled>-- Pilih {label.replace(' *', '')} --</MenuItem>
                         {f.options.map(opt => <MenuItem key={opt} value={opt}>{opt}</MenuItem>)}
@@ -568,48 +633,122 @@ export default function SurveiManagement() {
         if (f.type === 'number') {
             return (
                 <TextField fullWidth size="small" type="number" label={label} value={value}
-                    onChange={(e) => handleAddChange(f.key, e.target.value)}
+                    onChange={(e) => onFormChange(f.key, e.target.value)}
                     inputProps={{ min: 0 }} sx={formFieldStyle} />
             );
         }
         if (f.type === 'textarea') {
             return (
                 <TextField fullWidth size="small" label={label} value={value}
-                    onChange={(e) => handleAddChange(f.key, e.target.value)}
+                    onChange={(e) => onFormChange(f.key, e.target.value)}
                     multiline rows={2} sx={formFieldStyle} />
             );
         }
         return (
             <TextField fullWidth size="small" label={label} value={value}
-                onChange={(e) => handleAddChange(f.key, e.target.value)}
+                onChange={(e) => onFormChange(f.key, e.target.value)}
                 placeholder={f.placeholder || ''} disabled={f.disabled}
                 sx={{ ...formFieldStyle, ...(f.disabled ? { '& .MuiInputBase-input.Mui-disabled': { color: '#1A1A1A !important', WebkitTextFillColor: '#1A1A1A !important', opacity: 1, fontWeight: 500 } } : {}) }} />
         );
     };
 
-    // ===== RENDER PHOTO FIELD (Add) =====
-    const renderPhotoField = (pf) => (
+    // ===== RENDER PHOTO FIELD =====
+    const renderPhotoField = (pf, form, onFormChange, onPhotoUpload) => (
         <Grid size={{ xs: 12, sm: 6 }} key={pf.linkKey}>
             <Typography sx={{ fontSize: '0.72rem', color: '#6b7280', mb: 0.5 }}>{pf.label}</Typography>
             <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
                 <Button variant="outlined" size="small" component="label" startIcon={<Camera size={15} />}
                     sx={{ borderRadius: 2, borderColor: '#d1d5db', flexShrink: 0 }}>
                     Upload
-                    <input type="file" hidden accept="image/*" onChange={(e) => handlePhotoUpload(e, pf.linkKey, pf.imgKey)} />
+                    <input type="file" hidden accept="image/*" onChange={(e) => onPhotoUpload(e, pf.linkKey, pf.imgKey)} />
                 </Button>
-                <TextField fullWidth size="small" placeholder="atau paste URL https://..." value={addForm[pf.linkKey] || ''}
-                    onChange={(e) => handleAddChange(pf.linkKey, e.target.value)} sx={formFieldStyle} />
-                {addForm[pf.imgKey] && (
+                <TextField fullWidth size="small" placeholder="atau paste URL https://..." value={form[pf.linkKey] || ''}
+                    onChange={(e) => onFormChange(pf.linkKey, e.target.value)} sx={formFieldStyle} />
+                {form[pf.imgKey] && (
                     <>
-                        <Box component="img" src={addForm[pf.imgKey]} alt={pf.label} onClick={() => setImagePreview(addForm[pf.imgKey])}
+                        <Box component="img" src={form[pf.imgKey]} alt={pf.label} onClick={() => setImagePreview(form[pf.imgKey])}
                             sx={{ width: 50, height: 50, objectFit: 'cover', borderRadius: 2, border: '1px solid #e5e7eb', cursor: 'pointer', flexShrink: 0 }}
                             onError={(e) => { e.target.style.display = 'none'; }} />
-                        <Button size="small" onClick={() => setAddForm(prev => ({ ...prev, [pf.linkKey]: '', [pf.imgKey]: '' }))}
-                            sx={{ color: '#ef4444', minWidth: 'auto' }}><X size={14} /></Button>
+                        <Button size="small" onClick={() => onFormChange(pf.linkKey, '')} sx={{ color: '#ef4444', minWidth: 'auto' }}><X size={14} /></Button>
                     </>
                 )}
             </Box>
         </Grid>
+    );
+
+    // ===== RENDER FORM SECTION =====
+    const renderFormSection = (form, onFormChange, onPhotoUpload, error, loading, onSave, onCancel, title) => (
+        <>
+            <DialogTitle sx={{ bgcolor: '#10b981', color: 'white', fontWeight: 700, display: 'flex', justifyContent: 'space-between', alignItems: 'center', py: 1.5 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}><Plus size={20} /> {title}</Box>
+                <IconButton size="small" onClick={onCancel} sx={{ color: 'white' }}><X size={20} /></IconButton>
+            </DialogTitle>
+            <DialogContent dividers sx={{ maxHeight: 620, overflow: 'auto' }}>
+                {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+                {ADD_SECTIONS.map((section) => {
+                    const SectionIcon = section.icon;
+                    return (
+                        <Box key={section.title} sx={{ mb: 3 }}>
+                            <Typography component="div" sx={{ fontWeight: 700, fontSize: '0.9rem', color: section.color, mb: 1.5, display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                                <SectionIcon size={16} /> {section.title}
+                            </Typography>
+                            <Grid container spacing={1.5}>
+                                {section.fields.map(f => (
+                                    <Grid size={{ xs: 12, sm: f.span >= 12 ? 12 : f.span >= 6 ? 6 : f.span }} key={f.key}>
+                                        {renderFormField(f, form, onFormChange)}
+                                    </Grid>
+                                ))}
+                            </Grid>
+                        </Box>
+                    );
+                })}
+                <Box sx={{ mb: 3 }}>
+                    <Typography component="div" sx={{ fontWeight: 700, fontSize: '0.9rem', color: '#0d9488', mb: 1.5, display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                        <Award size={16} /> Skor Penilaian (0-10)
+                    </Typography>
+                    <Grid container spacing={1.5}>
+                        {SKOR_FIELDS.map(sf => (
+                            <Grid size={{ xs: 6, sm: 3 }} key={sf.key}>
+                                <TextField fullWidth size="small" type="number" label={sf.label} value={form[sf.key]}
+                                    onChange={(e) => onFormChange(sf.key, e.target.value)}
+                                    inputProps={{ min: 0, max: 10 }} sx={formFieldStyle} />
+                            </Grid>
+                        ))}
+                    </Grid>
+                    <Paper sx={{ p: 2, bgcolor: '#f0fdfa', borderRadius: 2, border: '2px solid #99f6e4', mt: 1.5, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                            <TrendingUp size={20} color="#0d9488" />
+                            <Typography sx={{ fontSize: '0.9rem', fontWeight: 700, color: '#134e4a' }}>TOTAL SKOR:</Typography>
+                            <Typography sx={{ fontSize: '1.4rem', fontWeight: 800, color: '#0d9488' }}>{form.totalSkor || 0}</Typography>
+                        </Box>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                            <Typography sx={{ fontSize: '0.85rem', fontWeight: 600, color: '#134e4a' }}>Grade:</Typography>
+                            <Chip label={form.gradeSekolah || '-'} size="small" color={getGradeColor(form.gradeSekolah)}
+                                sx={{ height: 28, fontWeight: 700, fontSize: '0.85rem', borderRadius: 999 }} />
+                        </Box>
+                    </Paper>
+                </Box>
+                <Box sx={{ mb: 1 }}>
+                    <Typography component="div" sx={{ fontWeight: 700, fontSize: '0.9rem', color: '#8b5cf6', mb: 1.5, display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                        <Camera size={16} /> Foto Dokumentasi
+                    </Typography>
+                    <Alert severity="info" sx={{ mb: 1.5, fontSize: '0.75rem' }}>
+                        Upload foto atau paste URL. Foto akan otomatis tersimpan di kolom LINK & IMG.
+                    </Alert>
+                    <Grid container spacing={1.5}>
+                        {ADD_PHOTO_FIELDS.map(pf => renderPhotoField(pf, form, onFormChange, onPhotoUpload))}
+                    </Grid>
+                </Box>
+            </DialogContent>
+            <DialogActions sx={{ p: 1.5, bgcolor: '#f9fafb' }}>
+                <Button onClick={onCancel} disabled={loading} sx={{ borderRadius: 999, color: '#6b7280' }}>Batal</Button>
+                <Button variant="contained" onClick={onSave} disabled={loading}
+                    startIcon={loading ? <CircularProgress size={16} /> : <Save size={16} />}
+                    sx={{ bgcolor: '#10b981', '&:hover': { bgcolor: '#059669' }, borderRadius: 999, px: 2.5 }}>
+                    {loading ? 'Menyimpan...' : 'Simpan Survei'}
+                </Button>
+            </DialogActions>
+        </>
     );
 
     if (loading) {
@@ -667,7 +806,7 @@ export default function SurveiManagement() {
                     <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap', mb: 1.5 }}>
                         {Object.entries(activeFilter).map(([key, value]) => {
                             if (!value) return null;
-                            const labelMap = { namaSekolah: 'Sekolah', kantinName: 'Kantin', area: 'Area', namaPersonil: 'Personil', userid: 'User ID', role: 'Role', grade: 'Grade', tertarik: 'Tertarik', bulan: 'Bulan', tahun: 'Tahun', tanggalDari: 'Dari', tanggalSampai: 'Sampai' };
+                            const labelMap = { namaSekolah: 'Sekolah', kantinName: 'Kantin', area: 'Area', namaPersonil: 'Personil', kategori: 'Kategori' };
                             return <Chip key={key} label={`${labelMap[key] || key}: ${value}`} size="small" onDelete={() => handleFilterChange(key, '')} sx={{ bgcolor: 'rgba(59,130,246,0.08)', color: '#3b82f6', fontWeight: 500, fontSize: '0.72rem', height: 26, borderRadius: 999, border: '1px solid rgba(59,130,246,0.2)' }} />;
                         })}
                     </Box>
@@ -675,43 +814,38 @@ export default function SurveiManagement() {
 
                 <Collapse in={filterOpen}>
                     <Box sx={{ pt: 2, borderTop: '1px solid', borderColor: 'divider', mt: 1 }}>
+                        {/* ===== FIX: 5 Filter Berderet ke Kanan ===== */}
                         <Grid container spacing={1.5}>
-                            <Grid size={{ xs: 12, sm: 6, md: 3 }}><TextField fullWidth size="small" placeholder="Nama Sekolah" value={filterDraft.namaSekolah} onChange={(e) => handleFilterChange('namaSekolah', e.target.value)} sx={fieldStyle} /></Grid>
-                            <Grid size={{ xs: 12, sm: 6, md: 3 }}><TextField fullWidth size="small" placeholder="Nama Kantin" value={filterDraft.kantinName} onChange={(e) => handleFilterChange('kantinName', e.target.value)} sx={fieldStyle} /></Grid>
-                            <Grid size={{ xs: 12, sm: 6, md: 3 }}><TextField fullWidth size="small" placeholder="Area" value={filterDraft.area} onChange={(e) => handleFilterChange('area', e.target.value)} sx={fieldStyle} /></Grid>
-                            <Grid size={{ xs: 12, sm: 6, md: 3 }}><TextField fullWidth size="small" placeholder="Nama Personil" value={filterDraft.namaPersonil} onChange={(e) => handleFilterChange('namaPersonil', e.target.value)} sx={fieldStyle} /></Grid>
-                            <Grid size={{ xs: 12, sm: 6, md: 3 }}><TextField fullWidth size="small" placeholder="User ID" value={filterDraft.userid} onChange={(e) => handleFilterChange('userid', e.target.value)} sx={fieldStyle} /></Grid>
-                            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                                <FormControl fullWidth size="small"><Select value={filterDraft.role} onChange={(e) => handleFilterChange('role', e.target.value)} displayEmpty sx={{ fontSize: '0.82rem', borderRadius: 999 }}><MenuItem value="" disabled>Role</MenuItem><MenuItem value="SPG">SPG</MenuItem><MenuItem value="TEAMLEADER">Team Leader</MenuItem><MenuItem value="MD">MD</MenuItem><MenuItem value="SUPERVISOR">Supervisor</MenuItem></Select></FormControl>
+                            <Grid size={{ xs: 12, sm: 6, md: 2.4 }}><TextField fullWidth size="small" placeholder="Nama Sekolah" value={filterDraft.namaSekolah} onChange={(e) => handleFilterChange('namaSekolah', e.target.value)} sx={fieldStyle} /></Grid>
+                            <Grid size={{ xs: 12, sm: 6, md: 2.4 }}><TextField fullWidth size="small" placeholder="Nama Kantin" value={filterDraft.kantinName} onChange={(e) => handleFilterChange('kantinName', e.target.value)} sx={fieldStyle} /></Grid>
+                            <Grid size={{ xs: 12, sm: 6, md: 2.4 }}><TextField fullWidth size="small" placeholder="Area" value={filterDraft.area} onChange={(e) => handleFilterChange('area', e.target.value)} sx={fieldStyle} /></Grid>
+                            <Grid size={{ xs: 12, sm: 6, md: 2.4 }}><TextField fullWidth size="small" placeholder="Nama Personil" value={filterDraft.namaPersonil} onChange={(e) => handleFilterChange('namaPersonil', e.target.value)} sx={fieldStyle} /></Grid>
+                            {/* ===== FIX: Filter Kategori ===== */}
+                            <Grid size={{ xs: 12, sm: 6, md: 2.4 }}>
+                                <FormControl fullWidth size="small">
+                                    <Select value={filterDraft.kategori} onChange={(e) => handleFilterChange('kategori', e.target.value)} displayEmpty sx={{ fontSize: '0.82rem', borderRadius: 999 }}>
+                                        <MenuItem value="" disabled>Kategori</MenuItem>
+                                        {KATEGORI_OPTIONS.map(opt => <MenuItem key={opt} value={opt}>{opt}</MenuItem>)}
+                                    </Select>
+                                </FormControl>
                             </Grid>
-                            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                                <FormControl fullWidth size="small"><Select value={filterDraft.grade} onChange={(e) => handleFilterChange('grade', e.target.value)} displayEmpty sx={{ fontSize: '0.82rem', borderRadius: 999 }}><MenuItem value="" disabled>Grade</MenuItem><MenuItem value="A">Grade A</MenuItem><MenuItem value="B">Grade B</MenuItem><MenuItem value="C">Grade C</MenuItem></Select></FormControl>
-                            </Grid>
-                            <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                                <FormControl fullWidth size="small"><Select value={filterDraft.tertarik} onChange={(e) => handleFilterChange('tertarik', e.target.value)} displayEmpty sx={{ fontSize: '0.82rem', borderRadius: 999 }}><MenuItem value="" disabled>Status Tertarik</MenuItem><MenuItem value="Ya">Ya</MenuItem><MenuItem value="Tidak">Tidak</MenuItem><MenuItem value="Reschedule">Reschedule</MenuItem></Select></FormControl>
-                            </Grid>
-                            <Grid size={{ xs: 12, sm: 6, md: 3 }}><FormControl fullWidth size="small"><Select value={filterDraft.bulan} onChange={(e) => handleFilterChange('bulan', e.target.value)} displayEmpty sx={{ fontSize: '0.82rem', borderRadius: 999 }}><MenuItem value="" disabled>Bulan</MenuItem>{['JANUARI','FEBRUARI','MARET','APRIL','MEI','JUNI','JULI','AGUSTUS','SEPTEMBER','OKTOBER','NOVEMBER','DESEMBER'].map(m => <MenuItem key={m} value={m}>{m}</MenuItem>)}</Select></FormControl></Grid>
-                            <Grid size={{ xs: 12, sm: 6, md: 3 }}><FormControl fullWidth size="small"><Select value={filterDraft.tahun} onChange={(e) => handleFilterChange('tahun', e.target.value)} displayEmpty sx={{ fontSize: '0.82rem', borderRadius: 999 }}><MenuItem value="" disabled>Tahun</MenuItem>{[2024,2025,2026,2027].map(y => <MenuItem key={y} value={y}>{y}</MenuItem>)}</Select></FormControl></Grid>
-                            <Grid size={{ xs: 12, sm: 6, md: 3 }}><TextField fullWidth size="small" type="date" value={filterDraft.tanggalDari} onChange={(e) => handleFilterChange('tanggalDari', e.target.value)} slotProps={{ inputLabel: { shrink: true } }} sx={fieldStyle} /></Grid>
-                            <Grid size={{ xs: 12, sm: 6, md: 3 }}><TextField fullWidth size="small" type="date" value={filterDraft.tanggalSampai} onChange={(e) => handleFilterChange('tanggalSampai', e.target.value)} slotProps={{ inputLabel: { shrink: true } }} sx={fieldStyle} /></Grid>
                             <Grid size={12}><Box sx={{ display: 'flex', gap: 1, justifyContent: 'flex-end', pt: 1 }}><Button variant="outlined" size="small" startIcon={<RotateCcw size={14} />} onClick={handleResetFilter} sx={{ borderColor: '#ef4444', color: '#ef4444', borderRadius: 999 }}>Reset</Button><Button variant="contained" size="small" startIcon={<Check size={14} />} onClick={handleApplyFilter} sx={{ bgcolor: '#3b82f6', '&:hover': { bgcolor: '#2563eb' }, borderRadius: 999, px: 2.5 }}>Terapkan Filter</Button></Box></Grid>
                         </Grid>
                     </Box>
                 </Collapse>
             </Paper>
 
-            {/* SCORECARDS */}
+            {/* SCORECARDS (FIX: Hapus Avg Skor) */}
             <Grid container spacing={2} sx={{ mb: 2.5 }}>
                 {[
                     { label: 'Total Survei', value: stats.total, color: '#3b82f6', icon: ClipboardList },
                     { label: 'Tertarik', value: stats.tertarik, color: '#10b981', icon: CheckCircle },
                     { label: 'Tidak Tertarik', value: stats.tidakTertarik, color: '#ef4444', icon: XCircle },
                     { label: 'Reschedule', value: stats.reschedule, color: '#f59e0b', icon: Clock },
-                    { label: 'Avg Skor', value: stats.avgSkor, color: '#8b5cf6', icon: BarChart3 },
                 ].map((card) => {
                     const Icon = card.icon;
                     return (
-                        <Grid size={{ xs: 6, sm: 6, md: 2.4 }} key={card.label}>
+                        <Grid size={{ xs: 6, sm: 6, md: 3 }} key={card.label}>
                             <Paper sx={{ p: 2, position: 'relative', overflow: 'hidden', width: '100%', height: '100%', border: '1px solid #e5e7eb', borderRadius: 2 }}>
                                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                     <Box sx={{ minWidth: 0, flex: 1 }}>
@@ -738,7 +872,7 @@ export default function SurveiManagement() {
                                         <Tooltip title={col.excel} arrow placement="top"><span style={{ cursor: 'help' }}>{col.label}</span></Tooltip> <SortIcon />
                                     </TableCell>
                                 ))}
-                                <TableCell sx={{ bgcolor: '#f9fafb', fontWeight: 600, fontSize: '0.78rem', color: '#374151', textAlign: 'center', position: 'sticky', right: 0, zIndex: 4, minWidth: 90 }}>Aksi</TableCell>
+                                <TableCell sx={{ bgcolor: '#f9fafb', fontWeight: 600, fontSize: '0.78rem', color: '#374151', textAlign: 'center', position: 'sticky', right: 0, zIndex: 4, minWidth: canEdit ? 120 : 90 }}>Aksi</TableCell>
                             </TableRow>
                         </TableHead>
                         <TableBody>
@@ -750,7 +884,12 @@ export default function SurveiManagement() {
                                     ))}
                                     <TableCell align="center" sx={{ position: 'sticky', right: 0, zIndex: 2, background: 'white', padding: '6px' }}>
                                         <Tooltip title="Detail"><IconButton size="small" onClick={() => { setSelectedRow(s); setDetailOpen(true); }} sx={{ color: '#3b82f6', padding: '4px' }}><Eye size={16} /></IconButton></Tooltip>
-                                        <Tooltip title="Hapus"><IconButton size="small" onClick={() => handleDelete(s.id)} sx={{ color: '#ef4444', padding: '4px' }}><Trash2 size={16} /></IconButton></Tooltip>
+                                        {canEdit && (
+                                            <Tooltip title="Edit"><IconButton size="small" onClick={() => openEditDialog(s)} sx={{ color: '#f59e0b', padding: '4px' }}><Edit size={16} /></IconButton></Tooltip>
+                                        )}
+                                        {!isViewer && (
+                                            <Tooltip title="Hapus"><IconButton size="small" onClick={() => handleDelete(s.id, s.namaSekolah)} sx={{ color: '#ef4444', padding: '4px' }}><Trash2 size={16} /></IconButton></Tooltip>
+                                        )}
                                     </TableCell>
                                 </TableRow>
                             )) : (
@@ -776,80 +915,12 @@ export default function SurveiManagement() {
 
             {/* ===== DIALOG TAMBAH SURVEI ===== */}
             <Dialog open={addDialogOpen} onClose={() => !addLoading && setAddDialogOpen(false)} maxWidth="md" fullWidth>
-                <DialogTitle sx={{ bgcolor: '#10b981', color: 'white', fontWeight: 700, display: 'flex', justifyContent: 'space-between', alignItems: 'center', py: 1.5 }}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}><Plus size={20} /> Tambah Survei Baru</Box>
-                    <IconButton size="small" onClick={() => setAddDialogOpen(false)} sx={{ color: 'white' }}><X size={20} /></IconButton>
-                </DialogTitle>
-                <DialogContent dividers sx={{ maxHeight: 620, overflow: 'auto' }}>
-                    {addError && <Alert severity="error" sx={{ mb: 2 }}>{addError}</Alert>}
+                {renderFormSection(addForm, handleAddChange, (e, linkKey, imgKey) => handlePhotoUpload(e, linkKey, imgKey, setAddForm), addError, addLoading, handleSaveAdd, () => setAddDialogOpen(false), 'Tambah Survei Baru')}
+            </Dialog>
 
-                    {ADD_SECTIONS.map((section) => {
-                        const SectionIcon = section.icon;
-                        return (
-                            <Box key={section.title} sx={{ mb: 3 }}>
-                                <Typography component="div" sx={{ fontWeight: 700, fontSize: '0.9rem', color: section.color, mb: 1.5, display: 'flex', alignItems: 'center', gap: 0.75 }}>
-                                    <SectionIcon size={16} /> {section.title}
-                                </Typography>
-                                <Grid container spacing={1.5}>
-                                    {section.fields.map(f => (
-                                        <Grid size={{ xs: 12, sm: f.span >= 12 ? 12 : f.span >= 6 ? 6 : f.span }} key={f.key}>
-                                            {renderAddField(f)}
-                                        </Grid>
-                                    ))}
-                                </Grid>
-                            </Box>
-                        );
-                    })}
-
-                    {/* SKOR */}
-                    <Box sx={{ mb: 3 }}>
-                        <Typography component="div" sx={{ fontWeight: 700, fontSize: '0.9rem', color: '#0d9488', mb: 1.5, display: 'flex', alignItems: 'center', gap: 0.75 }}>
-                            <Award size={16} /> Skor Penilaian (0-10)
-                        </Typography>
-                        <Grid container spacing={1.5}>
-                            {SKOR_FIELDS.map(sf => (
-                                <Grid size={{ xs: 6, sm: 3 }} key={sf.key}>
-                                    <TextField fullWidth size="small" type="number" label={sf.label} value={addForm[sf.key]}
-                                        onChange={(e) => handleAddChange(sf.key, e.target.value)}
-                                        inputProps={{ min: 0, max: 10 }} sx={formFieldStyle} />
-                                </Grid>
-                            ))}
-                        </Grid>
-                        <Paper sx={{ p: 2, bgcolor: '#f0fdfa', borderRadius: 2, border: '2px solid #99f6e4', mt: 1.5, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
-                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                <TrendingUp size={20} color="#0d9488" />
-                                <Typography sx={{ fontSize: '0.9rem', fontWeight: 700, color: '#134e4a' }}>TOTAL SKOR:</Typography>
-                                <Typography sx={{ fontSize: '1.4rem', fontWeight: 800, color: '#0d9488' }}>{addForm.totalSkor || 0}</Typography>
-                            </Box>
-                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                <Typography sx={{ fontSize: '0.85rem', fontWeight: 600, color: '#134e4a' }}>Grade:</Typography>
-                                <Chip label={addForm.gradeSekolah || '-'} size="small" color={getGradeColor(addForm.gradeSekolah)}
-                                    sx={{ height: 28, fontWeight: 700, fontSize: '0.85rem', borderRadius: 999 }} />
-                            </Box>
-                        </Paper>
-                    </Box>
-
-                    {/* FOTO DOKUMENTASI */}
-                    <Box sx={{ mb: 1 }}>
-                        <Typography component="div" sx={{ fontWeight: 700, fontSize: '0.9rem', color: '#8b5cf6', mb: 1.5, display: 'flex', alignItems: 'center', gap: 0.75 }}>
-                            <Camera size={16} /> Foto Dokumentasi
-                        </Typography>
-                        <Alert severity="info" sx={{ mb: 1.5, fontSize: '0.75rem' }}>
-                            Upload foto atau paste URL. Foto akan otomatis tersimpan di kolom LINK & IMG.
-                        </Alert>
-                        <Grid container spacing={1.5}>
-                            {ADD_PHOTO_FIELDS.map(renderPhotoField)}
-                        </Grid>
-                    </Box>
-                </DialogContent>
-                <DialogActions sx={{ p: 1.5, bgcolor: '#f9fafb' }}>
-                    <Button onClick={() => setAddDialogOpen(false)} disabled={addLoading} sx={{ borderRadius: 999, color: '#6b7280' }}>Batal</Button>
-                    <Button variant="contained" onClick={handleSaveAdd} disabled={addLoading}
-                        startIcon={addLoading ? <CircularProgress size={16} /> : <Save size={16} />}
-                        sx={{ bgcolor: '#10b981', '&:hover': { bgcolor: '#059669' }, borderRadius: 999, px: 2.5 }}>
-                        {addLoading ? 'Menyimpan...' : 'Simpan Survei'}
-                    </Button>
-                </DialogActions>
+            {/* ===== DIALOG EDIT SURVEI ===== */}
+            <Dialog open={editDialogOpen} onClose={() => !editLoading && setEditDialogOpen(false)} maxWidth="md" fullWidth>
+                {renderFormSection(editForm, handleEditChange, (e, linkKey, imgKey) => handlePhotoUpload(e, linkKey, imgKey, setEditForm), editError, editLoading, handleSaveEdit, () => setEditDialogOpen(false), 'Edit Survei')}
             </Dialog>
 
             {/* UPLOAD DIALOG */}
@@ -859,7 +930,7 @@ export default function SurveiManagement() {
                     {uploadError && <Alert severity="error" sx={{ mb: 1.5 }}>{uploadError}</Alert>}
                     {!previewData.length && !uploading && (
                         <Box>
-                            <Alert severity="info" sx={{ mb: 1.5 }}><strong>Panduan:</strong> Download template ({SURVEY_COLUMNS.length} kolom) -&gt; Isi data -&gt; Upload. Total Skor & Grade dihitung otomatis.</Alert>
+                            <Alert severity="info" sx={{ mb: 1.5 }}><strong>Panduan:</strong> Download template ({SURVEY_COLUMNS.length} kolom termasuk Kategori) -&gt; Isi data -&gt; Upload. Total Skor & Grade dihitung otomatis.</Alert>
                             <Box onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); const file = e.dataTransfer.files[0]; if (file && fileInputRef.current) { const dt = new DataTransfer(); dt.items.add(file); fileInputRef.current.files = dt.files; fileInputRef.current.dispatchEvent(new Event('change', { bubbles: true })); } }} onClick={() => fileInputRef.current?.click()} sx={{ border: '2px dashed', borderColor: '#3b82f6', borderRadius: 2, p: 4, textAlign: 'center', bgcolor: 'rgba(59,130,246,0.03)', cursor: 'pointer', '&:hover': { bgcolor: 'rgba(59,130,246,0.06)' } }}>
                                 <CloudUpload size={44} color="#3b82f6" style={{ marginBottom: 8 }} />
                                 <Typography variant="subtitle1" gutterBottom>Klik atau drag file Excel</Typography>
@@ -873,11 +944,12 @@ export default function SurveiManagement() {
                             <Alert severity="success" sx={{ mb: 1.5 }}><strong>{previewData.length} data</strong> berhasil dibaca. Total Skor & Grade dihitung otomatis.</Alert>
                             <TableContainer sx={{ maxHeight: 250, border: '1px solid', borderColor: 'divider', borderRadius: 2 }}>
                                 <Table size="small" stickyHeader>
-                                    <TableHead><TableRow>{['#', 'Tanggal', 'Sekolah', 'Kantin', 'Area', 'Tertarik', 'Skor', 'Grade'].map(h => <TableCell key={h} sx={{ bgcolor: '#f9fafb', fontWeight: 600 }}>{h}</TableCell>)}</TableRow></TableHead>
+                                    <TableHead><TableRow>{['#', 'Tanggal', 'Kategori', 'Sekolah', 'Kantin', 'Area', 'Tertarik', 'Skor', 'Grade'].map(h => <TableCell key={h} sx={{ bgcolor: '#f9fafb', fontWeight: 600 }}>{h}</TableCell>)}</TableRow></TableHead>
                                     <TableBody>{previewData.slice(0, 20).map((row, idx) => (
                                         <TableRow key={idx}>
                                             <TableCell>{idx + 1}</TableCell>
                                             <TableCell>{row.tanggal || '-'}</TableCell>
+                                            <TableCell>{row.kategori || '-'}</TableCell>
                                             <TableCell>{row.namaSekolah || '-'}</TableCell>
                                             <TableCell>{row.kantinName || '-'}</TableCell>
                                             <TableCell>{row.area || '-'}</TableCell>
@@ -904,7 +976,12 @@ export default function SurveiManagement() {
                 <DialogContent dividers sx={{ p: 0, maxHeight: 600, overflow: 'auto' }}>
                     {selectedRow && (
                         <Box sx={{ p: 2 }}>
-                            <Typography sx={{ fontWeight: 700, fontSize: '1rem', color: '#111827', mb: 0.5 }}>{selectedRow.namaSekolah || '-'}</Typography>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
+                                <Typography sx={{ fontWeight: 700, fontSize: '1rem', color: '#111827' }}>{selectedRow.namaSekolah || '-'}</Typography>
+                                {selectedRow.kategori && (
+                                    <Chip label={selectedRow.kategori} size="small" sx={{ height: 22, fontWeight: 600, bgcolor: '#eff6ff', color: '#1e40af' }} />
+                                )}
+                            </Box>
                             <Typography sx={{ fontSize: '0.82rem', color: '#6b7280', mb: 2 }}>
                                 {selectedRow.kantinName || '-'} | {selectedRow.area || '-'} | Grade: {selectedRow.gradeSekolah || '-'} | Skor: {selectedRow.totalSkor || 0}
                             </Typography>
@@ -954,6 +1031,7 @@ export default function SurveiManagement() {
                     )}
                 </DialogContent>
                 <DialogActions sx={{ p: 1.5, bgcolor: '#f9fafb' }}>
+                    {canEdit && <Button onClick={() => { setDetailOpen(false); openEditDialog(selectedRow); }} sx={{ borderRadius: 999, color: '#f59e0b' }}>Edit</Button>}
                     <Button variant="contained" onClick={() => setDetailOpen(false)} sx={{ bgcolor: '#3b82f6', '&:hover': { bgcolor: '#2563eb' }, borderRadius: 999 }}>Tutup</Button>
                 </DialogActions>
             </Dialog>
@@ -967,7 +1045,7 @@ export default function SurveiManagement() {
                 <Box sx={{ p: 1, borderBottom: '1px solid', borderColor: 'divider', display: 'flex', gap: 0.5 }}><Button size="small" variant="text" onClick={selectAllColumns} sx={{ fontSize: '0.7rem', color: '#3b82f6', minWidth: 0, px: 1 }}>Tampilkan Semua</Button><Button size="small" variant="text" onClick={clearAllColumns} sx={{ fontSize: '0.7rem', color: '#ef4444', minWidth: 0, px: 1 }}>Sembunyikan Semua</Button></Box>
                 <Box sx={{ p: 1, borderBottom: '1px solid', borderColor: 'divider' }}><TextField fullWidth size="small" placeholder="Cari kolom..." value={columnSearch} onChange={(e) => setColumnSearch(e.target.value)} slotProps={{ input: { startAdornment: (<InputAdornment position="start"><SearchIcon size={14} color="#9ca3af" /></InputAdornment>) } }} sx={{ '& .MuiInputBase-root': { fontSize: '0.78rem', borderRadius: 999 } }} /></Box>
                 <Box sx={{ flex: 1, overflowY: 'auto' }}>
-                    {filteredColumnList.length === 0 ? (<Box sx={{ p: 3, textAlign: 'center' }}><Typography sx={{ fontSize: '0.78rem', color: '#9ca3af' }}>Tidak ada kolom ditemukan</Typography></Box>) : (
+                    {filteredColumnList.length === 0 ? (<Box sx={{ p: 3, textAlign: 'center' }}><Typography sx={{ fontSize: '0.78rem', color: '#94a3b8' }}>Tidak ada kolom ditemukan</Typography></Box>) : (
                         filteredColumnList.map((col) => {
                             const isChecked = visibleKeys.includes(col.key);
                             return (
