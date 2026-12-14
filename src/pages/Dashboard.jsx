@@ -31,7 +31,6 @@ const PRODUCT_KEYS = {
 
 const CARTON_SIZE = { uht: 40, botol: 24, yogurt: 24 };
 
-// ===== FIX: Tambah warna header yang konsisten =====
 const COLORS = {
     primary: '#2563eb',
     success: '#10b981',
@@ -42,10 +41,10 @@ const COLORS = {
     orange: '#f97316',
     teal: '#14b8a6',
     gray: '#94a3b8',
-    headerMain: '#1e40af',     // Biru Indomilk (No, Area, Sekolah, Kantin, Jml PO, KET)
-    headerPO: '#1e3a8a',       // Biru tua (PO)
-    headerTerkirim: '#0f766e', // Teal tua (PO TERDELIVERY)
-    headerGap: '#92400e',      // Coklat tua (GAP)
+    headerMain: '#1e40af',
+    headerPO: '#1e3a8a',
+    headerTerkirim: '#0f766e',
+    headerGap: '#92400e',
     bg: {
         primary: 'rgba(37, 99, 235, 0.1)',
         success: 'rgba(16, 185, 129, 0.1)',
@@ -110,6 +109,7 @@ const getDateFor = (row, type) => {
 
 const filterRows = (rows, type, filters) => rows.filter((row) => {
     if (filters.area && getArea(row) !== filters.area) return false;
+    if (filters.kategori && row.kategori !== filters.kategori) return false;
     const date = getDateFor(row, type);
     if (filters.month || filters.year) {
         if (!date) return false;
@@ -127,8 +127,9 @@ const filterRows = (rows, type, filters) => rows.filter((row) => {
     return true;
 });
 
-const filterPOByDate = (rows, filters) => rows.filter((row) => {
+const filterPOByDate = (rows, filters, kategoriOutletKeys) => rows.filter((row) => {
     if (filters.area && getArea(row) !== filters.area) return false;
+    if (kategoriOutletKeys && !kategoriOutletKeys.has(outletKey(row))) return false;
     const date = toDate(row.tanggalPembuatanPO || row.tanggal);
     if (filters.month || filters.year) {
         if (!date) return false;
@@ -146,10 +147,11 @@ const filterPOByDate = (rows, filters) => rows.filter((row) => {
     return true;
 });
 
-const filterDeliveryByDate = (rows, poMap, filters) => rows.filter((row) => {
+const filterDeliveryByDate = (rows, poMap, filters, kategoriOutletKeys) => rows.filter((row) => {
     const linkedPO = poMap.get(poKey(row));
     if (!linkedPO) return false;
     if (filters.area && getArea(linkedPO) !== filters.area) return false;
+    if (kategoriOutletKeys && !kategoriOutletKeys.has(outletKey(linkedPO))) return false;
     const date = toDate(row.tanggalPODatang || row.tanggal);
     if (filters.month || filters.year) {
         if (!date) return false;
@@ -200,7 +202,6 @@ const addQty = (target, row, kind) => {
     }
 };
 
-// ===== BUILD OUTLET DETAIL =====
 const buildOutletDetail = (filteredSurvey, filteredPO, filteredDelivery) => {
     const outletMap = new Map();
 
@@ -319,7 +320,6 @@ const buildOutletDetail = (filteredSurvey, filteredPO, filteredDelivery) => {
     return rows;
 };
 
-// ===== SUMMARY CARD =====
 const SummaryCard = ({ icon: Icon, label, value, caption, color = COLORS.primary }) => (
     <Card
         variant="outlined"
@@ -330,10 +330,7 @@ const SummaryCard = ({ icon: Icon, label, value, caption, color = COLORS.primary
             background: `linear-gradient(135deg, ${color}08 0%, ${color}03 100%)`,
             boxShadow: '0 4px 20px rgba(0,0,0,0.04)',
             transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-            '&:hover': {
-                transform: 'translateY(-4px)',
-                boxShadow: `0 12px 32px ${color}20`,
-            },
+            '&:hover': { transform: 'translateY(-4px)', boxShadow: `0 12px 32px ${color}20` },
         }}
     >
         <CardContent sx={{ p: 2.5, '&:last-child': { pb: 2.5 } }}>
@@ -353,15 +350,10 @@ const SummaryCard = ({ icon: Icon, label, value, caption, color = COLORS.primary
                 </Box>
                 <Box
                     sx={{
-                        width: 48,
-                        height: 48,
-                        borderRadius: 3,
+                        width: 48, height: 48, borderRadius: 3,
                         background: `linear-gradient(135deg, ${color} 0%, ${color}cc 100%)`,
-                        color: 'white',
-                        display: 'grid',
-                        placeItems: 'center',
-                        boxShadow: `0 8px 16px ${color}30`,
-                        flexShrink: 0,
+                        color: 'white', display: 'grid', placeItems: 'center',
+                        boxShadow: `0 8px 16px ${color}30`, flexShrink: 0,
                     }}
                 >
                     <Icon size={24} />
@@ -371,16 +363,12 @@ const SummaryCard = ({ icon: Icon, label, value, caption, color = COLORS.primary
     </Card>
 );
 
-// ===== CHART CARD =====
 const ChartCard = ({ title, subtitle, icon: Icon, children }) => (
     <Card
         variant="outlined"
         sx={{
-            borderRadius: 3,
-            border: 'none',
-            bgcolor: 'white',
-            boxShadow: '0 4px 20px rgba(0,0,0,0.04)',
-            height: '100%',
+            borderRadius: 3, border: 'none', bgcolor: 'white',
+            boxShadow: '0 4px 20px rgba(0,0,0,0.04)', height: '100%',
         }}
     >
         <CardContent sx={{ p: 2.5 }}>
@@ -390,21 +378,16 @@ const ChartCard = ({ title, subtitle, icon: Icon, children }) => (
                         <Icon size={16} />
                     </Box>
                 )}
-                <Typography fontWeight={700} color="#0f172a" sx={{ fontSize: '1rem' }}>
-                    {title}
-                </Typography>
+                <Typography fontWeight={700} color="#0f172a" sx={{ fontSize: '1rem' }}>{title}</Typography>
             </Stack>
             {subtitle && (
-                <Typography variant="caption" color="text.secondary" sx={{ ml: 5.5, mb: 1.5, display: 'block' }}>
-                    {subtitle}
-                </Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ ml: 5.5, mb: 1.5, display: 'block' }}>{subtitle}</Typography>
             )}
             {children}
         </CardContent>
     </Card>
 );
 
-// ===== CUSTOM TOOLTIP =====
 const CustomTooltip = ({ active, payload, label }) => {
     if (active && payload && payload.length) {
         return (
@@ -432,9 +415,9 @@ export default function Dashboard() {
     const [error, setError] = useState('');
     const [filters, setFilters] = useState({
         area: '', month: '', year: '', from: '', to: '',
-        poFrom: '', poTo: '', deliveryFrom: '', deliveryTo: ''
+        poFrom: '', poTo: '', deliveryFrom: '', deliveryTo: '',
+        kategori: ''
     });
-
     const [kantinStatusFilter, setKantinStatusFilter] = useState('all');
 
     useEffect(() => {
@@ -480,13 +463,37 @@ export default function Dashboard() {
         return [...new Set(years)].sort((a, b) => b - a);
     }, [surveyData, poData, deliveryData]);
 
+    const kategoriOptions = useMemo(() => {
+        const all = [...new Set(surveyData.map(s => s.kategori).filter(Boolean))];
+        return all.sort();
+    }, [surveyData]);
+
     const filteredSurvey = useMemo(() => filterRows(surveyData, 'survey', filters), [surveyData, filters]);
-    const filteredPO = useMemo(() => filterPOByDate(poData, filters), [poData, filters]);
+
+    // Set outlet (sekolah+kantin) yang lolos filter kategori — dipakai untuk PO, Kirim, dan POSM
+    const kategoriOutletKeys = useMemo(() => {
+        if (!filters.kategori) return null;
+        return new Set(filteredSurvey.map(s => outletKey(s)));
+    }, [filteredSurvey, filters.kategori]);
+
+    const filteredPO = useMemo(
+        () => filterPOByDate(poData, filters, kategoriOutletKeys),
+        [poData, filters, kategoriOutletKeys]
+    );
+
     const filteredDelivery = useMemo(() => {
         const poMap = new Map(filteredPO.filter((row) => poKey(row)).map((row) => [poKey(row), row]));
-        return filterDeliveryByDate(deliveryData, poMap, filters);
-    }, [deliveryData, filteredPO, filters]);
-    const filteredPOSM = useMemo(() => filterRows(posmData, 'survey', filters), [posmData, filters]);
+        return filterDeliveryByDate(deliveryData, poMap, filters, kategoriOutletKeys);
+    }, [deliveryData, filteredPO, filters, kategoriOutletKeys]);
+
+    // ===== FIX: POSM difilter via kecocokan outletKey survei (kategori), bukan field kategori POSM =====
+    const filteredPOSM = useMemo(() => {
+        return posmData.filter((row) => {
+            if (filters.area && getArea(row) !== filters.area) return false;
+            if (kategoriOutletKeys && !kategoriOutletKeys.has(outletKey(row))) return false;
+            return true;
+        });
+    }, [posmData, filters.area, kategoriOutletKeys]);
 
     const summary = useMemo(() => {
         const areas = new Map();
@@ -567,7 +574,6 @@ export default function Dashboard() {
         };
     }, [filteredPOSM]);
 
-    // ===== CHART DATA =====
     const statusChartData = useMemo(() => [
         { name: 'Sudah Kirim', value: outletTotal.sudahKirim, color: COLORS.success },
         { name: 'Belum Lengkap', value: outletTotal.belumLengkap, color: COLORS.warning },
@@ -590,9 +596,7 @@ export default function Dashboard() {
             d.PO += o.poTotal;
             d.Terkirim += o.terkirimTotal;
         });
-        return [...areaMap.values()]
-            .sort((a, b) => b.PO - a.PO)
-            .slice(0, 5);
+        return [...areaMap.values()].sort((a, b) => b.PO - a.PO).slice(0, 5);
     }, [outletDetailAll]);
 
     const slDistributionData = useMemo(() => {
@@ -623,7 +627,10 @@ export default function Dashboard() {
     ], [overallSL, slColor]);
 
     const updateFilter = (key, value) => setFilters((prev) => ({ ...prev, [key]: value }));
-    const resetFilters = () => setFilters({ area: '', month: '', year: '', from: '', to: '', poFrom: '', poTo: '', deliveryFrom: '', deliveryTo: '' });
+    const resetFilters = () => setFilters({
+        area: '', month: '', year: '', from: '', to: '',
+        poFrom: '', poTo: '', deliveryFrom: '', deliveryTo: '', kategori: ''
+    });
     const filterCount = Object.values(filters).filter(Boolean).length;
 
     if (loading) {
@@ -652,9 +659,7 @@ export default function Dashboard() {
                         Ringkasan survey, PO, pengiriman, dan pemasangan POSM.
                     </Typography>
                 </Box>
-                <Button variant="outlined" startIcon={<RefreshCw size={16} />} onClick={() => window.location.reload()} sx={{ borderRadius: 2.5, alignSelf: { xs: 'flex-start', sm: 'auto' }, borderColor: '#cbd5e1', color: '#475569', textTransform: 'none', fontWeight: 600, px: 2, '&:hover': { borderColor: COLORS.primary, color: COLORS.primary, bgcolor: COLORS.bg.primary } }}>
-                    Refresh
-                </Button>
+
             </Stack>
 
             {error && <Alert severity="warning" sx={{ mb: 2, borderRadius: 2 }}>{error}</Alert>}
@@ -666,18 +671,30 @@ export default function Dashboard() {
                         <Box sx={{ width: 32, height: 32, borderRadius: 2, bgcolor: COLORS.bg.primary, color: COLORS.primary, display: 'grid', placeItems: 'center' }}>
                             <Filter size={16} />
                         </Box>
-                        <Typography fontWeight={700} color="#0f172a" sx={{ fontSize: '0.95rem' }}>Filter</Typography>
+                        <Typography fontWeight={700} color="#0f172a" sx={{ fontSize: '0.95rem' }}>Filter Dashboard</Typography>
                         <Chip size="small" label={`${filterCount} filter aktif`} sx={{ bgcolor: filterCount > 0 ? COLORS.primary : '#f1f5f9', color: filterCount > 0 ? 'white' : '#64748b', fontWeight: 600, height: 22 }} />
                     </Stack>
 
-                    <Typography sx={{ fontSize: '0.75rem', fontWeight: 700, color: '#475569', mb: 1, textTransform: 'uppercase', letterSpacing: '0.05em' }}>🔍 Filter Umum</Typography>
+                    {/* Filter Umum */}
+                    <Typography sx={{ fontSize: '0.75rem', fontWeight: 700, color: '#475569', mb: 1, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                        <Filter size={14} /> Filter Umum
+                    </Typography>
                     <Grid container spacing={1.5} alignItems="center" sx={{ mb: 2 }}>
-                        <Grid size={{ xs: 12, sm: 6, md: 2.4 }}>
+                        <Grid size={{ xs: 12, sm: 6, md: 2}}>
                             <FormControl fullWidth size="small">
                                 <InputLabel id="filter-area-label">Area</InputLabel>
                                 <Select labelId="filter-area-label" value={filters.area} label="Area" onChange={(e) => updateFilter('area', e.target.value)}>
                                     <MenuItem value="">Semua Area</MenuItem>
                                     {areaOptions.map((area) => <MenuItem key={area} value={area}><Stack direction="row" alignItems="center" spacing={1}><MapPin size={14} /><span>{area}</span></Stack></MenuItem>)}
+                                </Select>
+                            </FormControl>
+                        </Grid>
+                        <Grid size={{ xs: 12, sm: 6, md: 2 }}>
+                            <FormControl fullWidth size="small">
+                                <InputLabel id="filter-kategori-label">Kategori</InputLabel>
+                                <Select labelId="filter-kategori-label" value={filters.kategori} label="Kategori" onChange={(e) => updateFilter('kategori', e.target.value)}>
+                                    <MenuItem value="">Semua Kategori</MenuItem>
+                                    {kategoriOptions.map((kat) => <MenuItem key={kat} value={kat}>{kat}</MenuItem>)}
                                 </Select>
                             </FormControl>
                         </Grid>
@@ -707,41 +724,55 @@ export default function Dashboard() {
                         </Grid>
                     </Grid>
 
-                    <Typography sx={{ fontSize: '0.75rem', fontWeight: 700, color: COLORS.primary, mb: 1, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                        <Package size={14} /> Filter PO
-                    </Typography>
+                    {/* ===== FIX: Filter PO & Filter PO Kirim SEBELAHAN dalam satu baris ===== */}
                     <Grid container spacing={1.5} alignItems="center" sx={{ mb: 2 }}>
-                        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                            <TextField fullWidth size="small" type="date" label="PO Dari Tanggal" value={filters.poFrom} onChange={(e) => updateFilter('poFrom', e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+                        {/* KIRI: Filter PO */}
+                        <Grid size={{ xs: 12, md: 5.9 }}>
+                            <Typography sx={{ fontSize: '0.75rem', fontWeight: 700, color: COLORS.primary, mb: 1, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                                <Package size={14} /> Filter PO (Tanggal Pembuatan PO)
+                            </Typography>
+                            <Grid container spacing={1.5}>
+                                <Grid size={{ xs: 12, sm: 6 }}>
+                                    <TextField fullWidth size="small" type="date" label="PO Dari Tanggal" value={filters.poFrom} onChange={(e) => updateFilter('poFrom', e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+                                </Grid>
+                                <Grid size={{ xs: 12, sm: 6 }}>
+                                    <TextField fullWidth size="small" type="date" label="PO Sampai Tanggal" value={filters.poTo} onChange={(e) => updateFilter('poTo', e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+                                </Grid>
+                            </Grid>
                         </Grid>
-                        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                            <TextField fullWidth size="small" type="date" label="PO Sampai Tanggal" value={filters.poTo} onChange={(e) => updateFilter('poTo', e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-                        </Grid>
-                    </Grid>
 
-                    <Typography sx={{ fontSize: '0.75rem', fontWeight: 700, color: COLORS.teal, mb: 1, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                        <Truck size={14} /> Filter PO Kirim
-                    </Typography>
-                    <Grid container spacing={1.5} alignItems="center">
-                        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                            <TextField fullWidth size="small" type="date" label="Kirim Dari Tanggal" value={filters.deliveryFrom} onChange={(e) => updateFilter('deliveryFrom', e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+                        {/* KANAN: Filter PO Kirim */}
+                        <Grid size={{ xs: 12, md: 5.9 }}>
+                            <Typography sx={{ fontSize: '0.75rem', fontWeight: 700, color: COLORS.teal, mb: 1, textTransform: 'uppercase', letterSpacing: '0.05em', display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                                <Truck size={14} /> Filter PO Kirim (Tanggal PO Datang)
+                            </Typography>
+                            <Grid container spacing={1.5}>
+                                <Grid size={{ xs: 12, sm: 6 }}>
+                                    <TextField fullWidth size="small" type="date" label="Kirim Dari Tanggal" value={filters.deliveryFrom} onChange={(e) => updateFilter('deliveryFrom', e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+                                </Grid>
+                                <Grid size={{ xs: 12, sm: 6 }}>
+                                    <TextField fullWidth size="small" type="date" label="Kirim Sampai Tanggal" value={filters.deliveryTo} onChange={(e) => updateFilter('deliveryTo', e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+                                </Grid>
+                            </Grid>
                         </Grid>
-                        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
-                            <TextField fullWidth size="small" type="date" label="Kirim Sampai Tanggal" value={filters.deliveryTo} onChange={(e) => updateFilter('deliveryTo', e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-                        </Grid>
-                        <Grid size={{ xs: 12, sm: 6, md: 2 }}>
-                            <Button fullWidth variant="outlined" onClick={resetFilters} startIcon={<RefreshCw size={14} />} sx={{ height: 40, borderRadius: 2.5, borderColor: COLORS.danger, color: COLORS.danger, textTransform: 'none', fontWeight: 600, '&:hover': { borderColor: '#dc2626', bgcolor: '#fef2f2' } }}>Reset</Button>
+
+                        {/* RESET */}
+                        <Grid size={{ xs: 12, md: 11.8 }}>
+                            <Button fullWidth variant="outlined" onClick={resetFilters} startIcon={<RefreshCw size={14} />} sx={{ height: 40, borderRadius: 2.5, borderColor: COLORS.danger, color: COLORS.danger, textTransform: 'none', fontWeight: 600, '&:hover': { borderColor: '#dc2626', bgcolor: '#fef2f2' } }}>
+                                Reset
+                            </Button>
                         </Grid>
                     </Grid>
                 </CardContent>
             </Card>
 
-            {/* SUMMARY CARDS */}
+            {/* 5 SCORECARDS */}
             <Grid container spacing={2} sx={{ mb: 3 }}>
-                <Grid size={{ xs: 12, sm: 6, md: 3 }}><SummaryCard icon={Building2} label="Total Kantin" value={formatNumber(summary.total.totalKantin)} caption="Kantin unik dari data survei" color={COLORS.primary} /></Grid>
-                <Grid size={{ xs: 12, sm: 6, md: 3 }}><SummaryCard icon={ClipboardList} label="Kantin Sudah PO" value={formatNumber(summary.total.sudahPO)} caption={`${formatNumber(summary.total.belumPO)} kantin belum PO`} color={COLORS.success} /></Grid>
-                <Grid size={{ xs: 12, sm: 6, md: 3 }}><SummaryCard icon={Truck} label="Kantin PO Terkirim" value={formatNumber(summary.total.poTerkirim)} caption={`${formatNumber(summary.total.poBelumDistribusi)} PO belum terdistribusi`} color={COLORS.teal} /></Grid>
-                <Grid size={{ xs: 12, sm: 6, md: 3 }}><SummaryCard icon={Package} label="Total PO" value={`${formatNumber(summary.total.poCartons, 2)} krt`} caption={`${formatNumber(summary.total.poPcs)} PCS`} color={COLORS.purple} /></Grid>
+                <Grid size={{ xs: 12, sm: 6, md: 2.4 }}><SummaryCard icon={Building2} label="Total Kantin" value={formatNumber(summary.total.totalKantin)} caption="Kantin unik dari survei" color={COLORS.primary} /></Grid>
+                <Grid size={{ xs: 12, sm: 6, md: 2.4 }}><SummaryCard icon={ClipboardList} label="Kantin Sudah PO" value={formatNumber(summary.total.sudahPO)} caption={`${formatNumber(summary.total.belumPO)} belum PO`} color={COLORS.success} /></Grid>
+                <Grid size={{ xs: 12, sm: 6, md: 2.4 }}><SummaryCard icon={Truck} label="Kantin PO Terkirim" value={formatNumber(summary.total.poTerkirim)} caption={`${formatNumber(summary.total.poBelumDistribusi)} belum distribusi`} color={COLORS.teal} /></Grid>
+                <Grid size={{ xs: 12, sm: 6, md: 2.4 }}><SummaryCard icon={Package} label="Total PO" value={`${formatNumber(summary.total.poCartons, 2)} krt`} caption={`${formatNumber(summary.total.poPcs)} PCS`} color={COLORS.purple} /></Grid>
+                <Grid size={{ xs: 12, sm: 6, md: 2.4 }}><SummaryCard icon={CheckCircle2} label="Total PO Kirim" value={`${formatNumber(summary.total.deliveredCartons, 2)} krt`} caption={`${formatNumber(summary.total.deliveredPcs)} PCS`} color={COLORS.orange} /></Grid>
             </Grid>
 
             {/* CHARTS ROW 1 */}
@@ -751,21 +782,8 @@ export default function Dashboard() {
                         <Box sx={{ height: 280, position: 'relative' }}>
                             <ResponsiveContainer width="100%" height="100%">
                                 <PieChart>
-                                    <Pie
-                                        data={statusChartData}
-                                        cx="50%"
-                                        cy="50%"
-                                        innerRadius={60}
-                                        outerRadius={90}
-                                        paddingAngle={3}
-                                        dataKey="value"
-                                        label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
-                                        labelLine={false}
-                                        labelStyle={{ fontSize: 10, fill: '#475569' }}
-                                    >
-                                        {statusChartData.map((entry, index) => (
-                                            <Cell key={`cell-${index}`} fill={entry.color} />
-                                        ))}
+                                    <Pie data={statusChartData} cx="50%" cy="50%" innerRadius={60} outerRadius={90} paddingAngle={3} dataKey="value" label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`} labelLine={false} labelStyle={{ fontSize: 10, fill: '#475569' }}>
+                                        {statusChartData.map((entry, index) => (<Cell key={`cell-${index}`} fill={entry.color} />))}
                                     </Pie>
                                     <ReTooltip content={<CustomTooltip />} />
                                 </PieChart>
@@ -776,9 +794,7 @@ export default function Dashboard() {
                             </Box>
                         </Box>
                         <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 0.5, mt: 1 }}>
-                            {statusChartData.map((d, i) => (
-                                <Chip key={i} size="small" label={`${d.name}: ${d.value}`} sx={{ bgcolor: `${d.color}15`, color: d.color, fontWeight: 600, fontSize: '0.7rem', height: 22 }} />
-                            ))}
+                            {statusChartData.map((d, i) => (<Chip key={i} size="small" label={`${d.name}: ${d.value}`} sx={{ bgcolor: `${d.color}15`, color: d.color, fontWeight: 600, fontSize: '0.7rem', height: 22 }} />))}
                         </Stack>
                     </ChartCard>
                 </Grid>
@@ -788,34 +804,14 @@ export default function Dashboard() {
                         <Box sx={{ height: 280, position: 'relative' }}>
                             <ResponsiveContainer width="100%" height="100%">
                                 <PieChart>
-                                    <Pie
-                                        data={slDonutData}
-                                        cx="50%"
-                                        cy="50%"
-                                        innerRadius={85}
-                                        outerRadius={110}
-                                        startAngle={90}
-                                        endAngle={-270}
-                                        dataKey="value"
-                                        stroke="none"
-                                        isAnimationActive={true}
-                                        animationDuration={800}
-                                    >
-                                        {slDonutData.map((entry, index) => (
-                                            <Cell key={`sl-${index}`} fill={entry.color} />
-                                        ))}
+                                    <Pie data={slDonutData} cx="50%" cy="50%" innerRadius={85} outerRadius={110} startAngle={90} endAngle={-270} dataKey="value" stroke="none" isAnimationActive={true} animationDuration={800}>
+                                        {slDonutData.map((entry, index) => (<Cell key={`sl-${index}`} fill={entry.color} />))}
                                     </Pie>
                                 </PieChart>
                             </ResponsiveContainer>
                             <Box sx={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
-                                <Typography sx={{ fontSize: '2.6rem', fontWeight: 800, color: slColor, lineHeight: 1 }}>
-                                    {overallSL}%
-                                </Typography>
-                                <Chip
-                                    size="small"
-                                    label={slLabel}
-                                    sx={{ mt: 0.75, bgcolor: `${slColor}15`, color: slColor, fontWeight: 700, height: 24 }}
-                                />
+                                <Typography sx={{ fontSize: '2.6rem', fontWeight: 800, color: slColor, lineHeight: 1 }}>{overallSL}%</Typography>
+                                <Chip size="small" label={slLabel} sx={{ mt: 0.75, bgcolor: `${slColor}15`, color: slColor, fontWeight: 700, height: 24 }} />
                             </Box>
                         </Box>
                         <Box sx={{ my: 1.5, borderTop: '1px solid #f1f5f9' }} />
@@ -852,15 +848,15 @@ export default function Dashboard() {
                             </ResponsiveContainer>
                         </Box>
                         <Stack direction="row" justifyContent="space-around" sx={{ mt: 1, pt: 1, borderTop: '1px solid #f1f5f9' }}>
-                            <Box textAlign="center">
+                            <Box sx={{ textAlign: 'center' }}>
                                 <Typography sx={{ fontSize: '0.7rem', color: '#94a3b8' }}>Total PO</Typography>
                                 <Typography sx={{ fontSize: '1rem', fontWeight: 700, color: COLORS.primary }}>{formatPcs(outletTotal.poTotal)}</Typography>
                             </Box>
-                            <Box textAlign="center">
+                            <Box sx={{ textAlign: 'center' }}>
                                 <Typography sx={{ fontSize: '0.7rem', color: '#94a3b8' }}>Total Kirim</Typography>
                                 <Typography sx={{ fontSize: '1rem', fontWeight: 700, color: COLORS.success }}>{formatPcs(outletTotal.terkirimTotal)}</Typography>
                             </Box>
-                            <Box textAlign="center">
+                            <Box sx={{ textAlign: 'center' }}>
                                 <Typography sx={{ fontSize: '0.7rem', color: '#94a3b8' }}>Gap</Typography>
                                 <Typography sx={{ fontSize: '1rem', fontWeight: 700, color: outletTotal.gapTotal > 0 ? COLORS.danger : COLORS.success }}>
                                     {outletTotal.gapTotal > 0 ? '+' : ''}{formatPcs(outletTotal.gapTotal)}
@@ -874,7 +870,7 @@ export default function Dashboard() {
             {/* CHARTS ROW 2 */}
             <Grid container spacing={2} sx={{ mb: 3 }}>
                 <Grid size={{ xs: 12, md: 7 }}>
-                    <ChartCard title="PO Volume by Area" subtitle="Perbandingan PO vs Terkirim per area" icon={Building2}>
+                    <ChartCard title="Top 5 Area by PO Volume" subtitle="Perbandingan PO vs Terkirim per area" icon={Building2}>
                         <Box sx={{ height: 300 }}>
                             <ResponsiveContainer width="100%" height="100%">
                                 <BarChart data={topAreaData} layout="vertical" barGap={4}>
@@ -901,17 +897,13 @@ export default function Dashboard() {
                                     <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
                                     <ReTooltip content={<CustomTooltip />} cursor={{ fill: '#f1f5f9' }} />
                                     <Bar dataKey="value" name="Jumlah Kantin" radius={[8, 8, 0, 0]}>
-                                        {slDistributionData.map((entry, index) => (
-                                            <Cell key={`sl-cell-${index}`} fill={entry.color} />
-                                        ))}
+                                        {slDistributionData.map((entry, index) => (<Cell key={`sl-cell-${index}`} fill={entry.color} />))}
                                     </Bar>
                                 </BarChart>
                             </ResponsiveContainer>
                         </Box>
                         <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 0.5, mt: 1 }}>
-                            {slDistributionData.map((d, i) => (
-                                <Chip key={i} size="small" label={`${d.name}: ${d.value}`} sx={{ bgcolor: `${d.color}15`, color: d.color, fontWeight: 600, fontSize: '0.7rem', height: 22 }} />
-                            ))}
+                            {slDistributionData.map((d, i) => (<Chip key={i} size="small" label={`${d.name}: ${d.value}`} sx={{ bgcolor: `${d.color}15`, color: d.color, fontWeight: 600, fontSize: '0.7rem', height: 22 }} />))}
                         </Stack>
                     </ChartCard>
                 </Grid>
@@ -923,7 +915,7 @@ export default function Dashboard() {
                     <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1} sx={{ mb: 2 }}>
                         <Box>
                             <Typography fontWeight={800} color="#0f172a" sx={{ fontSize: '1.1rem', letterSpacing: '-0.02em' }}>Summary PO & Distribusi per Area</Typography>
-
+                            <Typography variant="caption" color="text.secondary" sx={{ mt: 0.25, display: 'block' }}>Karton dihitung dari konversi PCS per kategori produk.</Typography>
                         </Box>
                         <Chip size="small" color="primary" variant="outlined" label={`${summary.rows.length} area`} sx={{ alignSelf: 'center', fontWeight: 600 }} />
                     </Stack>
@@ -977,7 +969,7 @@ export default function Dashboard() {
                 </CardContent>
             </Card>
 
-            {/* ===== TABEL DETAIL PER KANTIN — VERSI IDEAL ===== */}
+            {/* TABEL DETAIL PER KANTIN */}
             <Card variant="outlined" sx={{ borderRadius: 3, border: 'none', bgcolor: 'white', mb: 3, boxShadow: '0 4px 20px rgba(0,0,0,0.04)' }}>
                 <CardContent sx={{ p: 2.5 }}>
                     <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={1} sx={{ mb: 2 }}>
@@ -1038,14 +1030,13 @@ export default function Dashboard() {
                         </Stack>
                     </Box>
 
-                    {/* ===== TABEL DETAIL IDEAL ===== */}
+                    {/* TABEL DETAIL */}
                     <TableContainer
                         sx={{
                             overflow: 'auto',
                             borderRadius: 2.5,
                             border: '1px solid #e2e8f0',
                             maxHeight: 600,
-                            // WAJIB: borderCollapse separate agar sticky cell punya background sendiri
                             '& table': { borderCollapse: 'separate', borderSpacing: 0 },
                         }}
                     >
@@ -1054,195 +1045,39 @@ export default function Dashboard() {
                             sx={{
                                 minWidth: 1600,
                                 '& th': {
-                                    fontWeight: 700,
-                                    fontSize: 10,
-                                    textAlign: 'center',
-                                    whiteSpace: 'normal',
-                                    lineHeight: 1.2,
-                                    py: 1.2,
-                                    letterSpacing: '0.02em',
+                                    fontWeight: 700, fontSize: 10, textAlign: 'center', whiteSpace: 'normal',
+                                    lineHeight: 1.2, py: 1.2, letterSpacing: '0.02em',
                                     borderBottom: '1px solid rgba(255,255,255,0.2)',
-                                    // WAJIB: semua th sticky top
-                                    position: 'sticky',
-                                    top: 0,
-                                    zIndex: 2,
-                                    color: '#fff',
+                                    position: 'sticky', top: 0, zIndex: 2, color: '#fff',
                                 },
                                 '& td': { fontSize: 11, whiteSpace: 'nowrap', py: 1 },
                                 '& tbody tr:hover': { bgcolor: '#f8fafc' },
                             }}
                         >
                             <TableHead>
-                                {/* BARIS 1: Header Utama */}
                                 <TableRow>
-                                    <TableCell
-                                        rowSpan={2}
-                                        sx={{
-                                            minWidth: 50,
-                                            textAlign: 'center',
-                                            bgcolor: COLORS.headerMain,
-                                            position: 'sticky',
-                                            top: 0,
-                                            zIndex: 5,
-                                        }}
-                                    >
-                                        No
-                                    </TableCell>
-                                    <TableCell
-                                        rowSpan={2}
-                                        sx={{
-                                            minWidth: 90,
-                                            textAlign: 'center',
-                                            bgcolor: COLORS.headerMain,
-                                            position: 'sticky',
-                                            top: 0,
-                                            zIndex: 5,
-                                        }}
-                                    >
-                                        Area
-                                    </TableCell>
-                                    <TableCell
-                                        rowSpan={2}
-                                        sx={{
-                                            minWidth: 180,
-                                            textAlign: 'left',
-                                            bgcolor: COLORS.headerMain,
-                                            position: 'sticky',
-                                            top: 0,
-                                            zIndex: 5,
-                                        }}
-                                    >
-                                        Nama Sekolah
-                                    </TableCell>
-                                    <TableCell
-                                        rowSpan={2}
-                                        sx={{
-                                            minWidth: 180,
-                                            textAlign: 'left',
-                                            bgcolor: COLORS.headerMain,
-                                            position: 'sticky',
-                                            top: 0,
-                                            zIndex: 5,
-                                        }}
-                                    >
-                                        Nama Kantin
-                                    </TableCell>
-                                    <TableCell
-                                        rowSpan={2}
-                                        sx={{
-                                            minWidth: 60,
-                                            bgcolor: COLORS.headerMain,
-                                            position: 'sticky',
-                                            top: 0,
-                                            zIndex: 5,
-                                        }}
-                                    >
-                                        Jml PO
-                                    </TableCell>
-                                    <TableCell
-                                        colSpan={8}
-                                        sx={{
-                                            bgcolor: COLORS.headerPO,
-                                            position: 'sticky',
-                                            top: 0,
-                                            zIndex: 2,
-                                            fontSize: 11,
-                                            letterSpacing: '0.05em',
-                                        }}
-                                    >
-                                        PO
-                                    </TableCell>
-                                    <TableCell
-                                        colSpan={8}
-                                        sx={{
-                                            bgcolor: COLORS.headerTerkirim,
-                                            position: 'sticky',
-                                            top: 0,
-                                            zIndex: 2,
-                                            fontSize: 11,
-                                            letterSpacing: '0.05em',
-                                        }}
-                                    >
-                                        PO TERDELIVERY
-                                    </TableCell>
-                                    <TableCell
-                                        colSpan={8}
-                                        sx={{
-                                            bgcolor: COLORS.headerGap,
-                                            position: 'sticky',
-                                            top: 0,
-                                            zIndex: 2,
-                                            fontSize: 11,
-                                            letterSpacing: '0.05em',
-                                        }}
-                                    >
-                                        GAP (PO - TERDELIVERY)
-                                    </TableCell>
-                                    <TableCell
-                                        rowSpan={2}
-                                        sx={{
-                                            minWidth: 240,
-                                            textAlign: 'left',
-                                            bgcolor: COLORS.headerMain,
-                                            position: 'sticky',
-                                            top: 0,
-                                            zIndex: 5,
-                                        }}
-                                    >
-                                        KET
-                                    </TableCell>
+                                    <TableCell rowSpan={2} sx={{ minWidth: 50, textAlign: 'center', bgcolor: COLORS.headerMain, position: 'sticky', top: 0, zIndex: 5 }}>No</TableCell>
+                                    <TableCell rowSpan={2} sx={{ minWidth: 90, textAlign: 'center', bgcolor: COLORS.headerMain, position: 'sticky', top: 0, zIndex: 5 }}>Area</TableCell>
+                                    <TableCell rowSpan={2} sx={{ minWidth: 180, textAlign: 'left', bgcolor: COLORS.headerMain, position: 'sticky', top: 0, zIndex: 5 }}>Nama Sekolah</TableCell>
+                                    <TableCell rowSpan={2} sx={{ minWidth: 180, textAlign: 'left', bgcolor: COLORS.headerMain, position: 'sticky', top: 0, zIndex: 5 }}>Nama Kantin</TableCell>
+                                    <TableCell rowSpan={2} sx={{ minWidth: 60, bgcolor: COLORS.headerMain, position: 'sticky', top: 0, zIndex: 5 }}>Jml PO</TableCell>
+                                    <TableCell colSpan={8} sx={{ bgcolor: COLORS.headerPO, position: 'sticky', top: 0, zIndex: 2, fontSize: 11, letterSpacing: '0.05em' }}>PO</TableCell>
+                                    <TableCell colSpan={8} sx={{ bgcolor: COLORS.headerTerkirim, position: 'sticky', top: 0, zIndex: 2, fontSize: 11, letterSpacing: '0.05em' }}>PO TERDELIVERY</TableCell>
+                                    <TableCell colSpan={8} sx={{ bgcolor: COLORS.headerGap, position: 'sticky', top: 0, zIndex: 2, fontSize: 11, letterSpacing: '0.05em' }}>GAP (PO - TERDELIVERY)</TableCell>
+                                    <TableCell rowSpan={2} sx={{ minWidth: 240, textAlign: 'left', bgcolor: COLORS.headerMain, position: 'sticky', top: 0, zIndex: 5 }}>KET</TableCell>
                                 </TableRow>
-
-                                {/* BARIS 2: Sub-Header */}
                                 <TableRow>
                                     {['UHT PCS', 'UHT KRT', 'BOTOL PCS', 'BOTOL KRT', 'YGH PCS', 'YGH KRT', 'Total PCS', 'Total KRT'].map((h) => (
-                                        <TableCell
-                                            key={`po-${h}`}
-                                            sx={{
-                                                bgcolor: COLORS.headerPO,
-                                                fontSize: 9,
-                                                fontWeight: 700,
-                                                position: 'sticky',
-                                                top: 42,
-                                                zIndex: 1,
-                                            }}
-                                        >
-                                            {h}
-                                        </TableCell>
+                                        <TableCell key={`po-${h}`} sx={{ bgcolor: COLORS.headerPO, fontSize: 9, fontWeight: 700, position: 'sticky', top: 42, zIndex: 1 }}>{h}</TableCell>
                                     ))}
                                     {['UHT PCS', 'UHT KRT', 'BOTOL PCS', 'BOTOL KRT', 'YGH PCS', 'YGH KRT', 'Total PCS', 'Total KRT'].map((h) => (
-                                        <TableCell
-                                            key={`terkirim-${h}`}
-                                            sx={{
-                                                bgcolor: COLORS.headerTerkirim,
-                                                fontSize: 9,
-                                                fontWeight: 700,
-                                                position: 'sticky',
-                                                top: 42,
-                                                zIndex: 1,
-                                            }}
-                                        >
-                                            {h}
-                                        </TableCell>
+                                        <TableCell key={`terkirim-${h}`} sx={{ bgcolor: COLORS.headerTerkirim, fontSize: 9, fontWeight: 700, position: 'sticky', top: 42, zIndex: 1 }}>{h}</TableCell>
                                     ))}
                                     {['UHT PCS', 'UHT KRT', 'BOTOL PCS', 'BOTOL KRT', 'YGH PCS', 'YGH KRT', 'Total PCS', 'Total KRT'].map((h) => (
-                                        <TableCell
-                                            key={`gap-${h}`}
-                                            sx={{
-                                                bgcolor: COLORS.headerGap,
-                                                fontSize: 9,
-                                                fontWeight: 700,
-                                                position: 'sticky',
-                                                top: 42,
-                                                zIndex: 1,
-                                            }}
-                                        >
-                                            {h}
-                                        </TableCell>
+                                        <TableCell key={`gap-${h}`} sx={{ bgcolor: COLORS.headerGap, fontSize: 9, fontWeight: 700, position: 'sticky', top: 42, zIndex: 1 }}>{h}</TableCell>
                                     ))}
                                 </TableRow>
                             </TableHead>
-
                             <TableBody>
                                 {outletDetail.length > 0 ? outletDetail.map((o, idx) => {
                                     const poKartonUht = toCartons(o.po.uht, 'uht');
@@ -1257,7 +1092,6 @@ export default function Dashboard() {
                                     const gapKartonBotol = toCartons(o.gapBotol, 'botol');
                                     const gapKartonYogurt = toCartons(o.gapYogurt, 'yogurt');
                                     const gapKartonTotal = gapKartonUht + gapKartonBotol + gapKartonYogurt;
-
                                     return (
                                         <TableRow key={`${o.area}-${o.namaSekolah}-${o.namaKantin}`} hover sx={{ bgcolor: o.rowBg }}>
                                             <TableCell sx={{ fontWeight: 600, color: '#64748b' }}>{idx + 1}</TableCell>
@@ -1265,8 +1099,6 @@ export default function Dashboard() {
                                             <TableCell sx={{ fontWeight: 600, maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis' }}>{o.namaSekolah}</TableCell>
                                             <TableCell sx={{ fontWeight: 600, maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis' }}>{o.namaKantin}</TableCell>
                                             <TableCell sx={{ fontWeight: 700 }}>{o.poCount || '-'}</TableCell>
-
-                                            {/* PO */}
                                             <TableCell align="right">{formatPcs(o.po.uht)}</TableCell>
                                             <TableCell align="right">{formatKarton(poKartonUht)}</TableCell>
                                             <TableCell align="right">{formatPcs(o.po.botol)}</TableCell>
@@ -1275,8 +1107,6 @@ export default function Dashboard() {
                                             <TableCell align="right">{formatKarton(poKartonYogurt)}</TableCell>
                                             <TableCell align="right" sx={{ fontWeight: 700 }}>{formatPcs(o.poTotal)}</TableCell>
                                             <TableCell align="right" sx={{ fontWeight: 700 }}>{formatKarton(poKartonTotal)}</TableCell>
-
-                                            {/* TERKIRIM */}
                                             <TableCell align="right">{formatPcs(o.terkirim.uht)}</TableCell>
                                             <TableCell align="right">{formatKarton(terkirimKartonUht)}</TableCell>
                                             <TableCell align="right">{formatPcs(o.terkirim.botol)}</TableCell>
@@ -1285,8 +1115,6 @@ export default function Dashboard() {
                                             <TableCell align="right">{formatKarton(terkirimKartonYogurt)}</TableCell>
                                             <TableCell align="right" sx={{ fontWeight: 700 }}>{formatPcs(o.terkirimTotal)}</TableCell>
                                             <TableCell align="right" sx={{ fontWeight: 700 }}>{formatKarton(terkirimKartonTotal)}</TableCell>
-
-                                            {/* GAP */}
                                             <TableCell align="right" sx={{ color: o.gapUht > 0 ? COLORS.danger : o.gapUht < 0 ? COLORS.info : '#6b7280', fontWeight: 600 }}>{formatPcs(o.gapUht)}</TableCell>
                                             <TableCell align="right" sx={{ color: o.gapUht > 0 ? COLORS.danger : o.gapUht < 0 ? COLORS.info : '#6b7280', fontWeight: 600 }}>{formatKarton(gapKartonUht)}</TableCell>
                                             <TableCell align="right" sx={{ color: o.gapBotol > 0 ? COLORS.danger : o.gapBotol < 0 ? COLORS.info : '#6b7280', fontWeight: 600 }}>{formatPcs(o.gapBotol)}</TableCell>
@@ -1295,8 +1123,6 @@ export default function Dashboard() {
                                             <TableCell align="right" sx={{ color: o.gapYogurt > 0 ? COLORS.danger : o.gapYogurt < 0 ? COLORS.info : '#6b7280', fontWeight: 600 }}>{formatKarton(gapKartonYogurt)}</TableCell>
                                             <TableCell align="right" sx={{ color: o.gapTotal > 0 ? COLORS.danger : o.gapTotal < 0 ? COLORS.info : '#6b7280', fontWeight: 700 }}>{formatPcs(o.gapTotal)}</TableCell>
                                             <TableCell align="right" sx={{ color: o.gapTotal > 0 ? COLORS.danger : o.gapTotal < 0 ? COLORS.info : '#6b7280', fontWeight: 700 }}>{formatKarton(gapKartonTotal)}</TableCell>
-
-                                            {/* KETERANGAN */}
                                             <TableCell sx={{ fontWeight: 600, color: o.ketColor, minWidth: 240 }}>
                                                 <Stack direction="row" alignItems="center" spacing={0.75}>
                                                     {o.status === 'belumPO' && <XCircle size={14} />}
@@ -1309,28 +1135,11 @@ export default function Dashboard() {
                                         </TableRow>
                                     );
                                 }) : (
-                                    <TableRow>
-                                        <TableCell colSpan={30} align="center" sx={{ py: 4, color: '#94a3b8' }}>
-                                            Tidak ada data kantin untuk filter ini.
-                                        </TableCell>
-                                    </TableRow>
+                                    <TableRow><TableCell colSpan={30} align="center" sx={{ py: 4, color: '#94a3b8' }}>Tidak ada data kantin untuk filter ini.</TableCell></TableRow>
                                 )}
-
-                                {/* TOTAL ROW */}
                                 {outletDetail.length > 0 && (
-                                    <TableRow
-                                        sx={{
-                                            '& td': {
-                                                fontWeight: 800,
-                                                bgcolor: '#f1f5f9',
-                                                borderTop: '2px solid #cbd5e1',
-                                                fontSize: 12,
-                                            },
-                                        }}
-                                    >
-                                        <TableCell colSpan={4} align="center" sx={{ color: COLORS.primary }}>
-                                            TOTAL ({outletDetail.length} kantin)
-                                        </TableCell>
+                                    <TableRow sx={{ '& td': { fontWeight: 800, bgcolor: '#f1f5f9', borderTop: '2px solid #cbd5e1', fontSize: 12 } }}>
+                                        <TableCell colSpan={4} align="center" sx={{ color: COLORS.primary }}>TOTAL ({outletDetail.length} kantin)</TableCell>
                                         <TableCell>-</TableCell>
                                         <TableCell align="right">{formatPcs(outletTotal.poUht)}</TableCell>
                                         <TableCell align="right">{formatKarton(toCartons(outletTotal.poUht, 'uht'))}</TableCell>
@@ -1370,8 +1179,11 @@ export default function Dashboard() {
                             </TableBody>
                         </Table>
                     </TableContainer>
-
-
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5, fontStyle: 'italic', fontSize: '0.72rem' }}>
+                        Catatan: Konversi karton → UHT: 40 PCS/karton, Botol Cair: 24 PCS/karton, Yogurt: 24 PCS/karton.
+                        <br />
+                        <strong>GAP</strong> = PO &gt; Terdelivery (selisih positif yang belum dikirim).
+                    </Typography>
                 </CardContent>
             </Card>
 
