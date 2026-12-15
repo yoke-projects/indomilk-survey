@@ -99,6 +99,26 @@ const SortIcon = () => (
     </Box>
 );
 
+// ===== HELPER: Konversi tanggal apa pun → string 'yyyy-mm-dd' untuk perbandingan aman =====
+const toISODate = (value) => {
+  if (value === null || value === undefined || value === '') return '';
+  // Pakai parseTanggal dari posmColumns (sudah mendukung dd/mm/yyyy, yyyy-mm-dd, Excel serial)
+  const d = parseTanggal(value);
+  if (d && !isNaN(d.getTime())) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+  // Fallback: regex manual untuk dd/mm/yyyy
+  const match = String(value).trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (match) {
+    const [, day, month, year] = match;
+    return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+  }
+  return '';
+};
+
 export default function POSM() {
     const currentUser = useMemo(() => getCurrentUser(), []);
     const normalizedRole = String(currentUser?.role || '').trim().toLowerCase();
@@ -121,13 +141,22 @@ export default function POSM() {
     const [filterOpen, setFilterOpen] = useState(true);
     const [filterDraft, setFilterDraft] = useState({ ...EMPTY_FILTER });
     const [activeFilter, setActiveFilter] = useState({ ...EMPTY_FILTER });
-    const [visibleKeys, setVisibleKeys] = useState(() => {
-        try {
-            const saved = localStorage.getItem(STORAGE_KEY);
-            if (saved) { const parsed = JSON.parse(saved); if (Array.isArray(parsed)) return ALL_POSM_KEYS.filter(k => parsed.includes(k)); }
-        } catch { /* ignore */ }
-        return ALL_POSM_KEYS;
-    });
+   // ===== FIX: Default sembunyikan timestamp =====
+const DEFAULT_VISIBLE_KEYS = ALL_POSM_KEYS.filter(k => k !== 'timestamp');
+
+const [visibleKeys, setVisibleKeys] = useState(() => {
+    try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+            const parsed = JSON.parse(saved);
+            if (Array.isArray(parsed)) {
+                // Filter juga dari saved keys (jika user pernah save dengan timestamp)
+                return ALL_POSM_KEYS.filter(k => parsed.includes(k) && k !== 'timestamp');
+            }
+        }
+    } catch { /* ignore */ }
+    return DEFAULT_VISIBLE_KEYS;
+});
     const [columnAnchor, setColumnAnchor] = useState(null);
     const [columnSearch, setColumnSearch] = useState('');
     const columnOpen = Boolean(columnAnchor);
@@ -154,22 +183,34 @@ export default function POSM() {
     }, [columnSearch]);
 
     // ===== LOAD DATA =====
-    useEffect(() => {
-        const posmRef = ref(db, 'posm_data');
-        const unsubscribe = onValue(posmRef, (snapshot) => {
-            const data = snapshot.val();
-            if (data) {
-                const arr = Object.keys(data).map((key) => ({ id: key, ...data[key] }));
-                arr.sort((a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0));
-                setPosmData(arr);
-            } else { setPosmData([]); }
-            setLoading(false);
-        }, (err) => { console.error(err); setError('Gagal memuat data POSM.'); setLoading(false); });
-        return () => unsubscribe();
-    }, []);
+   useEffect(() => {
+    const posmRef = ref(db, 'posm_data');
+    const unsubscribe = onValue(posmRef, (snapshot) => {
+        const data = snapshot.val();
+        if (data) {
+            const arr = Object.keys(data).map((key) => ({ id: key, ...data[key] }));
+            // ===== FIX: Sort berdasarkan tanggal terbaru (fallback ke timestamp) =====
+            arr.sort((a, b) => {
+                const dateA = parseTanggal(a.tanggal) || new Date(a.timestamp || 0);
+                const dateB = parseTanggal(b.tanggal) || new Date(b.timestamp || 0);
+                return dateB - dateA; // Descending (terbaru di atas)
+            });
+            setPosmData(arr);
+        } else { setPosmData([]); }
+        setLoading(false);
+    }, (err) => { console.error(err); setError('Gagal memuat data POSM.'); setLoading(false); });
+    return () => unsubscribe();
+}, []);
 
     // ===== FILTER HANDLERS =====
     const handleFilterChange = useCallback((field, value) => { setFilterDraft(prev => ({ ...prev, [field]: value })); }, []);
+
+// ===== BARU: Radio button Jenis POSM langsung apply =====
+const handleJenisPOSMChange = useCallback((value) => {
+    setFilterDraft(prev => ({ ...prev, jenisPOSM: value }));
+    setActiveFilter(prev => ({ ...prev, jenisPOSM: value })); // langsung sinkron
+    setPage(1);
+}, []);
     const handleApplyFilter = useCallback(() => { setActiveFilter({ ...filterDraft }); setPage(1); toast.success('✅ Filter diterapkan!'); }, [filterDraft]);
     const handleResetFilter = useCallback(() => { setFilterDraft({ ...EMPTY_FILTER }); setActiveFilter({ ...EMPTY_FILTER }); setPage(1); toast('🔄 Filter direset', { icon: '🔄' }); }, []);
 
@@ -187,16 +228,12 @@ export default function POSM() {
             if (f.namaPersonil && !(p.namaPersonil || '').toLowerCase().includes(f.namaPersonil.toLowerCase())) return false;
             if (f.bulan && p.bulan !== f.bulan) return false;
             if (f.tahun && String(p.tahun) !== String(f.tahun)) return false;
-            if (f.tanggalDari) {
-                const dari = new Date(f.tanggalDari);
-                const tgl = new Date(p.tanggal);
-                if (isNaN(tgl.getTime()) || tgl < dari) return false;
-            }
-            if (f.tanggalSampai) {
-                const sampai = new Date(f.tanggalSampai);
-                const tgl = new Date(p.tanggal);
-                if (isNaN(tgl.getTime()) || tgl > sampai) return false;
-            }
+            if (f.tanggalDari || f.tanggalSampai) {
+    const tgl = toISODate(p.tanggal);
+    if (!tgl) return false; // tanggal tidak valid → skip
+    if (f.tanggalDari && tgl < f.tanggalDari) return false;
+    if (f.tanggalSampai && tgl > f.tanggalSampai) return false;
+}
             // Filter jenis POSM
             if (f.jenisPOSM && f.jenisPOSM !== 'all') {
                 const field = JENIS_POSM_MAP[f.jenisPOSM];
@@ -436,11 +473,11 @@ export default function POSM() {
             <Grid container spacing={2} sx={{ mb: 2.5 }}>
                 {[
                     { label: 'Total POSM', value: stats.total, color: '#3b82f6', icon: Package, desc: 'Semua data' },
-                    { label: 'Stiker Terpasang', value: stats.stikerTerpasang, color: '#10b981', icon: CheckCircle, desc: `${stats.stikerTidak} tidak terpasang` },
-                    { label: 'Banner Terpasang', value: stats.bannerTerpasang, color: '#8b5cf6', icon: CheckCircle, desc: `${stats.bannerTidak} tidak terpasang` },
-                    { label: 'Taplak Terpasang', value: stats.taplakTerpasang, color: '#f59e0b', icon: CheckCircle, desc: `${stats.taplakTidak} tidak terpasang` },
-                    { label: 'Floor Mat Terpasang', value: stats.floorMatTerpasang, color: '#ec4899', icon: CheckCircle, desc: `${stats.floorMatTidak} tidak terpasang` },
-                    { label: 'Tray Terpasang', value: stats.trayTerpasang, color: '#06b6d4', icon: CheckCircle, desc: `${stats.trayTidak} tidak terpasang` },
+                    { label: 'Stiker Terpasang', value: stats.stikerTerpasang, color: '#10b981', icon: CheckCircle },
+                    { label: 'Banner Terpasang', value: stats.bannerTerpasang, color: '#8b5cf6', icon: CheckCircle },
+                    { label: 'Taplak Terpasang', value: stats.taplakTerpasang, color: '#f59e0b', icon: CheckCircle },
+                    { label: 'Floor Mat Terpasang', value: stats.floorMatTerpasang, color: '#ec4899', icon: CheckCircle },
+                    { label: 'Tray Terpasang', value: stats.trayTerpasang, color: '#06b6d4', icon: CheckCircle},
                 ].map((card) => {
                     const Icon = card.icon;
                     return (
@@ -503,7 +540,7 @@ export default function POSM() {
                                 value={filterDraft.jenisPOSM || 'all'}
                                 exclusive
                                 onChange={(e, newValue) => {
-                                    if (newValue !== null) handleFilterChange('jenisPOSM', newValue);
+                                    if (newValue !== null) handleJenisPOSMChange(newValue);
                                 }}
                                 size="small"
                                 sx={{ flexWrap: 'wrap', gap: 0.5, '& .MuiToggleButton-root': { px: 2, py: 0.75, borderRadius: 999, border: '1px solid #e2e8f0', textTransform: 'none', fontWeight: 600, fontSize: '0.82rem', '&.Mui-selected': { color: 'white', '&:hover': { opacity: 0.9 } } } }}
