@@ -25,6 +25,11 @@ export const POSM_COLUMNS = [
     { key: 'jumlahFloorMat', label: 'Jumlah Floor Mat Diperlukan', excel: 'BERAPA JUMLAH FLOOR MAT YANG DIPERLUKAN?', type: 'number', width: 110 },
     { key: 'alasanFloorMat', label: 'Alasan Floor Mat Tidak Terpasang', excel: 'KENAPA FLOOR MAT TIDAK TERPASANG ?', type: 'text', width: 200 },
     { key: 'fotoFloorMat', label: 'Foto After Floor Mat', excel: 'FOTO AFTER TERPASANG FLOOR MAT', type: 'url', width: 80 },
+    // Tambahkan di POSM_COLUMNS (src/utils/posmColumns.js)
+{ key: 'tray', excel: 'TRAY', label: 'Tray', type: 'text', width: 130 },
+{ key: 'jumlahTray', excel: 'BERAPA JUMLAH TRAY YANG DIPERLUKAN?', label: 'Jumlah Tray Diperlukan', type: 'number', width: 110 },
+{ key: 'alasanTray', excel: 'KENAPA TRAY TIDAK TERPASANG ?', label: 'Alasan Tray Tidak Terpasang', type: 'text', width: 200 },
+{ key: 'fotoTray', excel: 'FOTO AFTER TERPASANG TRAY', label: 'Foto After Tray', type: 'url', width: 80 },
 ];
 
 // ===== MAPPING HEADER EXCEL =====
