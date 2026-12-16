@@ -68,11 +68,7 @@ export default function Header({ user, onLogout, onToggleSidebar, isSidebarOpen 
 
                 {/* Right: Notif + Profile */}
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                    <IconButton onClick={(e) => setNotifAnchor(e.currentTarget)} sx={{ color: 'white' }}>
-                        <Badge badgeContent={3} color="error">
-                            <Bell size={20} />
-                        </Badge>
-                    </IconButton>
+                    
 
                     <Box
                         onClick={(e) => setAnchorEl(e.currentTarget)}
