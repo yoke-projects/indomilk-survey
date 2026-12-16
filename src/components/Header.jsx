@@ -64,7 +64,7 @@ export default function Header({ user, onLogout, onToggleSidebar, isSidebarOpen 
                 </Box>
 
                 {/* Center: Search */}
-                
+
 
                 {/* Right: Notif + Profile */}
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
