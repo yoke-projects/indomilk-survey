@@ -1,4 +1,4 @@
-﻿// src/utils/dashboardHelpers.js
+// src/utils/dashboardHelpers.js
 export const MONTHS = [
     'JANUARI', 'FEBRUARI', 'MARET', 'APRIL', 'MEI', 'JUNI',
     'JULI', 'AGUSTUS', 'SEPTEMBER', 'OKTOBER', 'NOVEMBER', 'DESEMBER'
@@ -187,38 +187,40 @@ export const buildOutletDetail = (filteredSurvey, filteredPO, filteredDelivery) 
     const outletMap = new Map();
 
     filteredSurvey.forEach((row) => {
-        const key = outletKey(row);
-        if (key === '::') return;
-        if (!outletMap.has(key)) {
-            outletMap.set(key, {
-                area: getArea(row),
-                namaSekolah: row.namaSekolah || '-',
-                namaKantin: row.kantinName || row.namaKantin || '-',
-                po: { uht: 0, botol: 0, yogurt: 0 },
-                terkirim: { uht: 0, botol: 0, yogurt: 0 },
-                hasPO: false,
-                hasDelivery: false,
-                poCount: 0,
-            });
-        }
-    });
+    const key = outletKey(row);
+    if (key === '::') return;
+    if (!outletMap.has(key)) {
+        outletMap.set(key, {
+            area: getArea(row),
+            namaSekolah: row.namaSekolah || '-',
+            namaKantin: row.kantinName || row.namaKantin || '-',
+            kategori: row.kategori || '-',   // ← TAMBAH INI
+            po: { uht: 0, botol: 0, yogurt: 0 },
+            terkirim: { uht: 0, botol: 0, yogurt: 0 },
+            hasPO: false,
+            hasDelivery: false,
+            poCount: 0,
+        });
+    }
+});
 
     filteredPO.forEach((row) => {
-        const key = outletKey(row);
-        if (key === '::') return;
-        if (!outletMap.has(key)) {
-            outletMap.set(key, {
-                area: getArea(row),
-                namaSekolah: row.namaSekolah || '-',
-                namaKantin: row.namaKantin || '-',
-                po: { uht: 0, botol: 0, yogurt: 0 },
-                terkirim: { uht: 0, botol: 0, yogurt: 0 },
-                hasPO: false,
-                hasDelivery: false,
-                poCount: 0,
-            });
-        }
-        const outlet = outletMap.get(key);
+    const key = outletKey(row);
+    if (key === '::') return;
+    if (!outletMap.has(key)) {
+        outletMap.set(key, {
+            area: getArea(row),
+            namaSekolah: row.namaSekolah || '-',
+            namaKantin: row.namaKantin || '-',
+            kategori: row.kategori || '-',   // ← TAMBAH INI (fallback dari PO)
+            po: { uht: 0, botol: 0, yogurt: 0 },
+            terkirim: { uht: 0, botol: 0, yogurt: 0 },
+            hasPO: false,
+            hasDelivery: false,
+            poCount: 0,
+        });
+    }
+    const outlet = outletMap.get(key);
         const qty = getQty(row);
         outlet.po.uht += qty.uht;
         outlet.po.botol += qty.botol;
