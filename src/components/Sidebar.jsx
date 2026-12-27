@@ -10,15 +10,15 @@ const ALL_MENU = [
     { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { key: 'survei', label: 'Manage Survei', icon: ClipboardList },
     { key: 'po-management', label: 'PO Management', icon: ShoppingCart },
-    { key: 'tertarik-po', label: 'Tertarik & PO', icon: Target },
+    //{ key: 'tertarik-po', label: 'Tertarik & PO', icon: Target },
     { key: 'po-kirim', label: 'PO Kirim', icon: Truck },
     //{ key: 'po-terkirim', label: 'PO Terkirim', icon: Truck },
     { key: 'posm', label: 'POSM', icon: Package },
     { key: 'absensi', label: 'Absensi', icon: CalendarDays },
     { key: 'personil', label: 'Manage Personil', icon: Users },
-    { key: 'matching', label: 'Matching Detection', icon: GitMerge },
-    { key: 'user-management', label: 'User Management', icon: Shield },
-    { key: 'settings', label: 'Settings', icon: Settings },
+    //{ key: 'matching', label: 'Matching Detection', icon: GitMerge },
+    //{ key: 'user-management', label: 'User Management', icon: Shield },
+    //{ key: 'settings', label: 'Settings', icon: Settings },
 ];
 
 export default function Sidebar({ currentPage, allowedPages, role, isOpen }) {
