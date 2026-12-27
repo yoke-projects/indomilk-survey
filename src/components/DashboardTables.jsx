@@ -1,4 +1,4 @@
-﻿// src/components/DashboardTables.jsx
+// src/components/DashboardTables.jsx
 import React from 'react';
 import { Box, Button, Card, CardContent, Chip, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
 import { Building2, ClipboardList, Filter, XCircle, Clock, CheckCircle, TrendingUp, AlertCircle, Download } from 'lucide-react';
@@ -7,7 +7,7 @@ import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
 import { COLORS, formatPcs, formatKarton, formatNumber, toCartons } from '../utils/dashboardHelpers';
 
-// ===== TOMBOL DOWNLOAD KONSISTEN (UKURAN SAMA) =====
+// ===== TOMBOL DOWNLOAD KONSISTEN =====
 const DownloadButton = ({ onClick, disabled }) => (
     <Button
         variant="outlined"
@@ -23,8 +23,8 @@ const DownloadButton = ({ onClick, disabled }) => (
             fontWeight: 600,
             fontSize: '0.75rem',
             px: 2,
-            height: 32,           // ← tinggi dikunci biar sama persis
-            minWidth: 140,        // ← lebar minimal sama
+            height: 32,
+            minWidth: 140,
             '&:hover': { borderColor: '#059669', bgcolor: 'rgba(16,185,129,0.04)' },
             '&.Mui-disabled': { borderColor: '#d1d5db', color: '#9ca3af' },
         }}
@@ -32,6 +32,14 @@ const DownloadButton = ({ onClick, disabled }) => (
         Download Excel
     </Button>
 );
+
+// ===== HELPER: Warna Kategori =====
+const getKategoriStyle = (kategori) => {
+    const v = String(kategori || '').trim().toLowerCase();
+    if (v === 'prioritas') return { bg: '#ecfdf5', color: '#065f46', border: '#a7f3d0' };
+    if (v === 'others') return { bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' };
+    return { bg: '#f8fafc', color: '#64748b', border: '#e2e8f0' };
+};
 
 // ===== DOWNLOAD SUMMARY EXCEL =====
 const downloadSummaryExcel = (summary) => {
@@ -42,8 +50,8 @@ const downloadSummaryExcel = (summary) => {
     const allRows = [headerRow1, ...dataRows, totalRow];
     const ws = XLSX.utils.aoa_to_sheet(allRows);
     const headerStyle = { font: { bold: true, color: { rgb: 'FFFFFF' }, sz: 11 }, fill: { fgColor: { rgb: '1E40AF' } }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true } };
-    const totalStyle = { font: { bold: true, color: { rgb: '1E40AF' }, sz: 12 }, fill: { fgColor: { rgb: 'F1F5F9' } }, alignment: { horizontal: 'center', vertical: 'center' }, border: { top: { style: 'medium', color: { rgb: 'CBD5E1' } } } };
     for (let c = 0; c < headerRow1.length; c++) { const cell = ws[XLSX.utils.encode_cell({ r: 0, c })]; if (cell) cell.s = headerStyle; }
+    const totalStyle = { font: { bold: true, color: { rgb: '1E40AF' }, sz: 12 }, fill: { fgColor: { rgb: 'F1F5F9' } }, alignment: { horizontal: 'center', vertical: 'center' }, border: { top: { style: 'medium', color: { rgb: 'CBD5E1' } } } };
     const lastRowIdx = allRows.length - 1;
     for (let c = 0; c < headerRow1.length; c++) { const cell = ws[XLSX.utils.encode_cell({ r: lastRowIdx, c })]; if (cell) cell.s = totalStyle; }
     dataRows.forEach((_, rowIdx) => {
@@ -66,8 +74,8 @@ const downloadSummaryExcel = (summary) => {
 const downloadDetailExcel = (outletDetail, outletTotal) => {
     if (outletDetail.length === 0) { toast.error('Tidak ada data untuk di-download.'); return; }
     const subHeaders = ['UHT PCS', 'UHT KRT', 'BOTOL PCS', 'BOTOL KRT', 'YGH PCS', 'YGH KRT', 'Total PCS', 'Total KRT'];
-    const fullHeaderRow1 = ['No', 'Area', 'Nama Sekolah', 'Nama Kantin', 'Jml PO', ...Array(8).fill('PO'), ...Array(8).fill('PO TERDELIVERY'), ...Array(8).fill('GAP (PO - TERDELIVERY)'), 'KET'];
-    const fullHeaderRow2 = ['', '', '', '', '', ...subHeaders, ...subHeaders, ...subHeaders, ''];
+    const fullHeaderRow1 = ['No', 'Area', 'Nama Sekolah', 'Nama Kantin', 'Jml PO', ...Array(8).fill('PO'), ...Array(8).fill('PO TERDELIVERY'), ...Array(8).fill('GAP (PO - TERDELIVERY)'), 'KET', 'KATEGORI'];
+    const fullHeaderRow2 = ['', '', '', '', '', ...subHeaders, ...subHeaders, ...subHeaders, '', ''];
     const dataRows = outletDetail.map((o, idx) => {
         const poKartonUht = toCartons(o.po.uht, 'uht');
         const poKartonBotol = toCartons(o.po.botol, 'botol');
@@ -81,9 +89,9 @@ const downloadDetailExcel = (outletDetail, outletTotal) => {
         const gapKartonBotol = toCartons(o.gapBotol, 'botol');
         const gapKartonYogurt = toCartons(o.gapYogurt, 'yogurt');
         const gapKartonTotal = gapKartonUht + gapKartonBotol + gapKartonYogurt;
-        return [idx + 1, o.area, o.namaSekolah, o.namaKantin, o.poCount || 0, o.po.uht, Number(poKartonUht.toFixed(2)), o.po.botol, Number(poKartonBotol.toFixed(2)), o.po.yogurt, Number(poKartonYogurt.toFixed(2)), o.poTotal, Number(poKartonTotal.toFixed(2)), o.terkirim.uht, Number(terkirimKartonUht.toFixed(2)), o.terkirim.botol, Number(terkirimKartonBotol.toFixed(2)), o.terkirim.yogurt, Number(terkirimKartonYogurt.toFixed(2)), o.terkirimTotal, Number(terkirimKartonTotal.toFixed(2)), o.gapUht, Number(gapKartonUht.toFixed(2)), o.gapBotol, Number(gapKartonBotol.toFixed(2)), o.gapYogurt, Number(gapKartonYogurt.toFixed(2)), o.gapTotal, Number(gapKartonTotal.toFixed(2)), o.ket];
+        return [idx + 1, o.area, o.namaSekolah, o.namaKantin, o.poCount || 0, o.po.uht, Number(poKartonUht.toFixed(2)), o.po.botol, Number(poKartonBotol.toFixed(2)), o.po.yogurt, Number(poKartonYogurt.toFixed(2)), o.poTotal, Number(poKartonTotal.toFixed(2)), o.terkirim.uht, Number(terkirimKartonUht.toFixed(2)), o.terkirim.botol, Number(terkirimKartonBotol.toFixed(2)), o.terkirim.yogurt, Number(terkirimKartonYogurt.toFixed(2)), o.terkirimTotal, Number(terkirimKartonTotal.toFixed(2)), o.gapUht, Number(gapKartonUht.toFixed(2)), o.gapBotol, Number(gapKartonBotol.toFixed(2)), o.gapYogurt, Number(gapKartonYogurt.toFixed(2)), o.gapTotal, Number(gapKartonTotal.toFixed(2)), o.ket, o.kategori || '-'];
     });
-    const totalRow = ['', '', '', '', '', outletTotal.poUht, Number(toCartons(outletTotal.poUht, 'uht').toFixed(2)), outletTotal.poBotol, Number(toCartons(outletTotal.poBotol, 'botol').toFixed(2)), outletTotal.poYogurt, Number(toCartons(outletTotal.poYogurt, 'yogurt').toFixed(2)), outletTotal.poTotal, Number((toCartons(outletTotal.poUht, 'uht') + toCartons(outletTotal.poBotol, 'botol') + toCartons(outletTotal.poYogurt, 'yogurt')).toFixed(2)), outletTotal.terkirimUht, Number(toCartons(outletTotal.terkirimUht, 'uht').toFixed(2)), outletTotal.terkirimBotol, Number(toCartons(outletTotal.terkirimBotol, 'botol').toFixed(2)), outletTotal.terkirimYogurt, Number(toCartons(outletTotal.terkirimYogurt, 'yogurt').toFixed(2)), outletTotal.terkirimTotal, Number((toCartons(outletTotal.terkirimUht, 'uht') + toCartons(outletTotal.terkirimBotol, 'botol') + toCartons(outletTotal.terkirimYogurt, 'yogurt')).toFixed(2)), outletTotal.gapUht, Number(toCartons(outletTotal.gapUht, 'uht').toFixed(2)), outletTotal.gapBotol, Number(toCartons(outletTotal.gapBotol, 'botol').toFixed(2)), outletTotal.gapYogurt, Number(toCartons(outletTotal.gapYogurt, 'yogurt').toFixed(2)), outletTotal.gapTotal, Number((toCartons(outletTotal.gapUht, 'uht') + toCartons(outletTotal.gapBotol, 'botol') + toCartons(outletTotal.gapYogurt, 'yogurt')).toFixed(2)), `Belum PO: ${outletTotal.belumPO} | Belum Kirim: ${outletTotal.belumKirim} | Belum Lengkap: ${outletTotal.belumLengkap} | Sudah Kirim: ${outletTotal.sudahKirim} | Over: ${outletTotal.overDelivery}`];
+    const totalRow = ['', '', '', '', '', outletTotal.poUht, Number(toCartons(outletTotal.poUht, 'uht').toFixed(2)), outletTotal.poBotol, Number(toCartons(outletTotal.poBotol, 'botol').toFixed(2)), outletTotal.poYogurt, Number(toCartons(outletTotal.poYogurt, 'yogurt').toFixed(2)), outletTotal.poTotal, Number((toCartons(outletTotal.poUht, 'uht') + toCartons(outletTotal.poBotol, 'botol') + toCartons(outletTotal.poYogurt, 'yogurt')).toFixed(2)), outletTotal.terkirimUht, Number(toCartons(outletTotal.terkirimUht, 'uht').toFixed(2)), outletTotal.terkirimBotol, Number(toCartons(outletTotal.terkirimBotol, 'botol').toFixed(2)), outletTotal.terkirimYogurt, Number(toCartons(outletTotal.terkirimYogurt, 'yogurt').toFixed(2)), outletTotal.terkirimTotal, Number((toCartons(outletTotal.terkirimUht, 'uht') + toCartons(outletTotal.terkirimBotol, 'botol') + toCartons(outletTotal.terkirimYogurt, 'yogurt')).toFixed(2)), outletTotal.gapUht, Number(toCartons(outletTotal.gapUht, 'uht').toFixed(2)), outletTotal.gapBotol, Number(toCartons(outletTotal.gapBotol, 'botol').toFixed(2)), outletTotal.gapYogurt, Number(toCartons(outletTotal.gapYogurt, 'yogurt').toFixed(2)), outletTotal.gapTotal, Number((toCartons(outletTotal.gapUht, 'uht') + toCartons(outletTotal.gapBotol, 'botol') + toCartons(outletTotal.gapYogurt, 'yogurt')).toFixed(2)), `Belum PO: ${outletTotal.belumPO} | Belum Kirim: ${outletTotal.belumKirim} | Belum Lengkap: ${outletTotal.belumLengkap} | Sudah Kirim: ${outletTotal.sudahKirim} | Over: ${outletTotal.overDelivery}`, '-'];
     const allRows = [fullHeaderRow1, fullHeaderRow2, ...dataRows, totalRow];
     const ws = XLSX.utils.aoa_to_sheet(allRows);
     const headerMainStyle = { font: { bold: true, color: { rgb: 'FFFFFF' }, sz: 10 }, fill: { fgColor: { rgb: '1E40AF' } }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true } };
@@ -92,13 +100,13 @@ const downloadDetailExcel = (outletDetail, outletTotal) => {
     const headerGapStyle = { font: { bold: true, color: { rgb: 'FFFFFF' }, sz: 10 }, fill: { fgColor: { rgb: '92400E' } }, alignment: { horizontal: 'center', vertical: 'center' } };
     const subHeaderStyle = { font: { bold: true, color: { rgb: 'FFFFFF' }, sz: 9 }, alignment: { horizontal: 'center', vertical: 'center' } };
     const totalStyle = { font: { bold: true, color: { rgb: '1E40AF' }, sz: 11 }, fill: { fgColor: { rgb: 'F1F5F9' } }, alignment: { horizontal: 'center', vertical: 'center' }, border: { top: { style: 'medium', color: { rgb: 'CBD5E1' } } } };
-    for (let c = 0; c < fullHeaderRow1.length; c++) { const cell = ws[XLSX.utils.encode_cell({ r: 0, c })]; if (cell) { if (c <= 4 || c === fullHeaderRow1.length - 1) cell.s = headerMainStyle; else if (c <= 12) cell.s = headerPOStyle; else if (c <= 20) cell.s = headerTerkirimStyle; else if (c <= 28) cell.s = headerGapStyle; else cell.s = headerMainStyle; } }
-    for (let c = 0; c < fullHeaderRow2.length; c++) { const cell = ws[XLSX.utils.encode_cell({ r: 1, c })]; if (cell) { if (c <= 4 || c === fullHeaderRow2.length - 1) cell.s = { ...subHeaderStyle, fill: { fgColor: { rgb: '1E40AF' } } }; else if (c <= 12) cell.s = { ...subHeaderStyle, fill: { fgColor: { rgb: '1E3A8A' } } }; else if (c <= 20) cell.s = { ...subHeaderStyle, fill: { fgColor: { rgb: '0F766E' } } }; else if (c <= 28) cell.s = { ...subHeaderStyle, fill: { fgColor: { rgb: '92400E' } } }; } }
+    for (let c = 0; c < fullHeaderRow1.length; c++) { const cell = ws[XLSX.utils.encode_cell({ r: 0, c })]; if (cell) { if (c <= 4) cell.s = headerMainStyle; else if (c <= 12) cell.s = headerPOStyle; else if (c <= 20) cell.s = headerTerkirimStyle; else if (c <= 28) cell.s = headerGapStyle; else cell.s = headerMainStyle; } }
+    for (let c = 0; c < fullHeaderRow2.length; c++) { const cell = ws[XLSX.utils.encode_cell({ r: 1, c })]; if (cell) { if (c <= 4 || c >= 29) cell.s = { ...subHeaderStyle, fill: { fgColor: { rgb: '1E40AF' } } }; else if (c <= 12) cell.s = { ...subHeaderStyle, fill: { fgColor: { rgb: '1E3A8A' } } }; else if (c <= 20) cell.s = { ...subHeaderStyle, fill: { fgColor: { rgb: '0F766E' } } }; else if (c <= 28) cell.s = { ...subHeaderStyle, fill: { fgColor: { rgb: '92400E' } } }; } }
     const lastRowIdx = allRows.length - 1;
     for (let c = 0; c < fullHeaderRow1.length; c++) { const cell = ws[XLSX.utils.encode_cell({ r: lastRowIdx, c })]; if (cell) cell.s = totalStyle; }
     dataRows.forEach((_, rowIdx) => { const r = rowIdx + 2; [21, 22, 23, 24, 25, 26, 27, 28].forEach(c => { const cell = ws[XLSX.utils.encode_cell({ r, c })]; if (cell && typeof cell.v === 'number') { const color = cell.v > 0 ? 'DC2626' : cell.v < 0 ? '2563EB' : '6B7280'; cell.s = { font: { bold: true, color: { rgb: color }, sz: 11 }, alignment: { horizontal: 'right' } }; } }); });
-    ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 1, c: 0 } }, { s: { r: 0, c: 1 }, e: { r: 1, c: 1 } }, { s: { r: 0, c: 2 }, e: { r: 1, c: 2 } }, { s: { r: 0, c: 3 }, e: { r: 1, c: 3 } }, { s: { r: 0, c: 4 }, e: { r: 1, c: 4 } }, { s: { r: 0, c: 5 }, e: { r: 0, c: 12 } }, { s: { r: 0, c: 13 }, e: { r: 0, c: 20 } }, { s: { r: 0, c: 21 }, e: { r: 0, c: 28 } }, { s: { r: 0, c: 29 }, e: { r: 1, c: 29 } }];
-    ws['!cols'] = [{ wch: 5 }, { wch: 12 }, { wch: 25 }, { wch: 25 }, { wch: 8 }, ...Array(8).fill({ wch: 10 }), ...Array(8).fill({ wch: 10 }), ...Array(8).fill({ wch: 10 }), { wch: 35 }];
+    ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 1, c: 0 } }, { s: { r: 0, c: 1 }, e: { r: 1, c: 1 } }, { s: { r: 0, c: 2 }, e: { r: 1, c: 2 } }, { s: { r: 0, c: 3 }, e: { r: 1, c: 3 } }, { s: { r: 0, c: 4 }, e: { r: 1, c: 4 } }, { s: { r: 0, c: 5 }, e: { r: 0, c: 12 } }, { s: { r: 0, c: 13 }, e: { r: 0, c: 20 } }, { s: { r: 0, c: 21 }, e: { r: 0, c: 28 } }, { s: { r: 0, c: 29 }, e: { r: 1, c: 29 } }, { s: { r: 0, c: 30 }, e: { r: 1, c: 30 } }];
+    ws['!cols'] = [{ wch: 5 }, { wch: 12 }, { wch: 25 }, { wch: 25 }, { wch: 8 }, ...Array(8).fill({ wch: 10 }), ...Array(8).fill({ wch: 10 }), ...Array(8).fill({ wch: 10 }), { wch: 35 }, { wch: 14 }];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Detail Kantin');
     saveAs(new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/octet-stream' }), `Detail_Kantin_${new Date().toISOString().split('T')[0]}.xlsx`);
@@ -185,7 +193,7 @@ export const OutletDetailTable = ({ outletDetail, outletTotal, kantinStatusFilte
     return (
         <Card variant="outlined" sx={{ borderRadius: 3, border: 'none', bgcolor: 'white', mb: 3, boxShadow: '0 4px 20px rgba(0,0,0,0.04)' }}>
             <CardContent sx={{ p: 2.5 }}>
-                {/* ===== BARIS 1: Judul (kiri) + Chip total + Download (kanan) ===== */}
+                {/* ===== BARIS 1: Judul + Chip + Download ===== */}
                 <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'flex-start', sm: 'center' }} spacing={1} sx={{ mb: 1.5 }}>
                     <Box>
                         <Typography fontWeight={800} color="#0f172a" sx={{ fontSize: '1.1rem', letterSpacing: '-0.02em', display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -244,12 +252,13 @@ export const OutletDetailTable = ({ outletDetail, outletTotal, kantinStatusFilte
                 {/* ===== TABEL DETAIL ===== */}
                 <TableContainer sx={{ overflow: 'auto', borderRadius: 2.5, border: '1px solid #e2e8f0', maxHeight: 600, '& table': { borderCollapse: 'separate', borderSpacing: 0 } }}>
                     <Table size="small" sx={{
-                        minWidth: 1600,
+                        minWidth: 1720,
                         '& th': { fontWeight: 700, fontSize: 10, textAlign: 'center', whiteSpace: 'normal', lineHeight: 1.2, py: 1.2, letterSpacing: '0.02em', borderBottom: '1px solid rgba(255,255,255,0.2)', color: '#fff' },
                         '& td': { fontSize: 11, whiteSpace: 'nowrap', py: 1 },
                         '& tbody tr:hover': { bgcolor: '#f8fafc' },
                     }}>
                         <TableHead>
+                            {/* ===== BARIS 1: Header Utama ===== */}
                             <TableRow>
                                 <TableCell rowSpan={2} sx={{ minWidth: 50, textAlign: 'center', bgcolor: COLORS.headerMain, position: 'sticky', top: 0, height: 44, boxSizing: 'border-box', zIndex: 6 }}>No</TableCell>
                                 <TableCell rowSpan={2} sx={{ minWidth: 90, textAlign: 'center', bgcolor: COLORS.headerMain, position: 'sticky', top: 0, height: 44, boxSizing: 'border-box', zIndex: 6 }}>Area</TableCell>
@@ -260,7 +269,10 @@ export const OutletDetailTable = ({ outletDetail, outletTotal, kantinStatusFilte
                                 <TableCell colSpan={8} sx={{ bgcolor: COLORS.headerTerkirim, position: 'sticky', top: 0, height: 44, boxSizing: 'border-box', zIndex: 4, fontSize: 11, letterSpacing: '0.05em' }}>PO TERDELIVERY</TableCell>
                                 <TableCell colSpan={8} sx={{ bgcolor: COLORS.headerGap, position: 'sticky', top: 0, height: 44, boxSizing: 'border-box', zIndex: 4, fontSize: 11, letterSpacing: '0.05em' }}>GAP</TableCell>
                                 <TableCell rowSpan={2} sx={{ minWidth: 240, textAlign: 'left', bgcolor: COLORS.headerMain, position: 'sticky', top: 0, height: 44, boxSizing: 'border-box', zIndex: 6 }}>KET</TableCell>
+                                {/* ===== BARU: Kolom Kategori di paling kanan ===== */}
+                                <TableCell rowSpan={2} sx={{ minWidth: 130, textAlign: 'center', bgcolor: COLORS.headerMain, position: 'sticky', top: 0, height: 44, boxSizing: 'border-box', zIndex: 6 }}>KATEGORI</TableCell>
                             </TableRow>
+                            {/* ===== BARIS 2: Sub-Header ===== */}
                             <TableRow>
                                 {['UHT PCS', 'UHT KRT', 'BOTOL PCS', 'BOTOL KRT', 'YGH PCS', 'YGH KRT', 'Total PCS', 'Total KRT'].map((h) => (
                                     <TableCell key={`po-${h}`} sx={{ bgcolor: COLORS.headerPO, fontSize: 9, fontWeight: 700, position: 'sticky', top: 44, zIndex: 3 }}>{h}</TableCell>
@@ -287,6 +299,7 @@ export const OutletDetailTable = ({ outletDetail, outletTotal, kantinStatusFilte
                                 const gapKartonBotol = toCartons(o.gapBotol, 'botol');
                                 const gapKartonYogurt = toCartons(o.gapYogurt, 'yogurt');
                                 const gapKartonTotal = gapKartonUht + gapKartonBotol + gapKartonYogurt;
+                                const katStyle = getKategoriStyle(o.kategori);
                                 return (
                                     <TableRow key={`${o.area}-${o.namaSekolah}-${o.namaKantin}`} hover sx={{ bgcolor: o.rowBg }}>
                                         <TableCell sx={{ fontWeight: 600, color: '#64748b' }}>{idx + 1}</TableCell>
@@ -327,10 +340,26 @@ export const OutletDetailTable = ({ outletDetail, outletTotal, kantinStatusFilte
                                                 <span>{o.ket}</span>
                                             </Stack>
                                         </TableCell>
+                                        {/* ===== BARU: Cell Kategori dengan Chip berwarna ===== */}
+                                        <TableCell align="center">
+                                            <Chip
+                                                label={o.kategori || '-'}
+                                                size="small"
+                                                sx={{
+                                                    height: 22,
+                                                    fontSize: '0.7rem',
+                                                    fontWeight: 700,
+                                                    borderRadius: 999,
+                                                    bgcolor: katStyle.bg,
+                                                    color: katStyle.color,
+                                                    border: `1px solid ${katStyle.border}`,
+                                                }}
+                                            />
+                                        </TableCell>
                                     </TableRow>
                                 );
                             }) : (
-                                <TableRow><TableCell colSpan={30} align="center" sx={{ py: 4, color: '#94a3b8' }}>Tidak ada data kantin untuk filter ini.</TableCell></TableRow>
+                                <TableRow><TableCell colSpan={31} align="center" sx={{ py: 4, color: '#94a3b8' }}>Tidak ada data kantin untuk filter ini.</TableCell></TableRow>
                             )}
                             {outletDetail.length > 0 && (
                                 <TableRow sx={{ '& td': { fontWeight: 800, bgcolor: '#f1f5f9', borderTop: '2px solid #cbd5e1', fontSize: 12 } }}>
@@ -369,6 +398,8 @@ export const OutletDetailTable = ({ outletDetail, outletTotal, kantinStatusFilte
                                             <Chip size="small" label={`Over: ${outletTotal.overDelivery}`} sx={{ bgcolor: '#eff6ff', color: '#1e40af', fontWeight: 700, height: 20 }} />
                                         </Stack>
                                     </TableCell>
+                                    {/* ===== BARU: Cell Kategori di Total Row ===== */}
+                                    <TableCell align="center" sx={{ color: COLORS.primary }}>-</TableCell>
                                 </TableRow>
                             )}
                         </TableBody>
