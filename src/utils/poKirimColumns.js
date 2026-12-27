@@ -1,4 +1,4 @@
-﻿export const PO_KIRIM_COLUMNS = [
+export const PO_KIRIM_COLUMNS = [
     { key: 'timestamp', label: 'Timestamp', excel: 'TIMESTAMP', type: 'datetime', width: 160 },
     { key: 'tanggal', label: 'Tanggal', excel: 'TANGGAL', type: 'date', width: 110 },
     { key: 'bulan', label: 'Bulan', excel: 'BULAN', type: 'text', width: 100 },
@@ -33,6 +33,8 @@
     { key: 'totalBotolCair', label: 'Total Botol', excel: 'TOTAL Indomilk Kids Botol Cair', type: 'number', width: 90 },
     { key: 'totalYogurt', label: 'Total Yogurt', excel: 'TOTAL Indomilk Kids Yogurt', type: 'number', width: 90 },
     { key: 'totalQty', label: 'Total Qty', excel: 'TOTAL QTY', type: 'number', width: 90 },
+    // Tambahkan di dalam array PO_KIRIM_COLUMNS
+    { key: 'totalQtyKirimKompensasi', label: 'Total Kirim+Kompensasi', type: 'number', width: 110 },
     { key: 'imgFotoSuratPO', label: 'Img Surat PO', excel: 'IMG FOTO SURAT PO', type: 'url', width: 80 },
     { key: 'imgFotoInvoice', label: 'Img Invoice', excel: 'IMG FOTO INVOICE', type: 'url', width: 80 },
     { key: 'imgFotoBuktiPembayaran', label: 'Img Bukti Bayar', excel: 'IMG FOTO BUKTI PEMBAYARAN', type: 'url', width: 80 },
