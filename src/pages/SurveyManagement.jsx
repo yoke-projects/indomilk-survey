@@ -587,7 +587,7 @@ export default function SurveiManagement() {
             return <Chip label={value} size="small" color={getTertarikColor(value)} sx={{ height: 22, fontSize: '0.7rem', fontWeight: 600, borderRadius: 999 }} />;
         }
         if (col.key === 'kategori') {
-            const colorMap = { 'Prioritas': '#4EC1A2', 'Others': '#A3B8AF' };
+            const colorMap = { 'Prioritas': '#4EC1A2', 'Others': '#A3B8AF', 'Canceled': '#B86848' };
             return <Chip label={value} size="small" sx={{ height: 22, fontSize: '0.7rem', fontWeight: 600, borderRadius: 999, bgcolor: `${colorMap[value] || '#6b7280'}15`, color: colorMap[value] || '#6b7280', border: `1px solid ${colorMap[value] || '#6b7280'}40` }} />;
         }
         if (col.type === 'number') {
