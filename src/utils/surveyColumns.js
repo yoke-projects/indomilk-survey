@@ -91,7 +91,7 @@ export const IMAGE_TO_LINK_MAPPING = {
     'imgFotoFloorMat': 'linkFotoFloorMat',
 };
 
-export const KATEGORI_OPTIONS = ['Prioritas', 'Others'];
+export const KATEGORI_OPTIONS = ['Prioritas', 'Others', 'Canceled'];
 
 export const calculateGrade = (totalSkor) => {
     const score = Number(totalSkor);
