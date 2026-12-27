@@ -12,7 +12,7 @@ import {
     Filter, RotateCcw, ChevronDown, ChevronUp,
     DollarSign, Columns3, Search as SearchIcon, Truck, Clock, Lock, Plus, Save,
     Image as ImageIcon, Boxes, FileDown, Store, Users, CalendarDays,
-    MapPin, Building2, User, BadgeCheck, FileText, Calendar
+    MapPin, Building2, User, BadgeCheck, FileText, Calendar, ArrowDownUp
 } from 'lucide-react';
 import { ref, onValue, push, set, remove, update } from 'firebase/database';
 import { db } from '../firebase';
@@ -43,7 +43,6 @@ const EMPTY_FORM = {
     estimasiPengiriman: '', fotoSuratPO: '',
 };
 
-// ===== KATEGORI FILTER =====
 const FILTER_CATEGORIES = [
     { key: 'outlet', label: 'Outlet', icon: Store, fields: ['namaKantin', 'namaSekolah', 'area'] },
     { key: 'employee', label: 'Employee', icon: Users, fields: ['namaPersonil', 'userid', 'role'] },
@@ -51,12 +50,12 @@ const FILTER_CATEGORIES = [
     { key: 'time', label: 'Time', icon: CalendarDays, fields: ['tahun', 'bulan', 'tanggalDari', 'tanggalSampai'] },
 ];
 
-// ===== EXPORT TOTAL COLUMNS =====
 const TOTAL_COLUMNS = [
     { header: 'TOTAL UHT', keys: ['uhtCokelat', 'uhtCokelatLess', 'uhtStroberi', 'uhtVanila', 'uhtFullCream'] },
     { header: 'TOTAL BOTOL CAIR', keys: ['botolStroberi', 'botolCokelat', 'botolMelon'] },
     { header: 'TOTAL YOGURT', keys: ['yogurtOriginal', 'yogurtBlueberry', 'yogurtStrawberry'] },
 ];
+
 const sumKeys = (row, keys) => keys.reduce((s, k) => s + (Number(row[k]) || 0), 0);
 
 const getCurrentUser = () => {
@@ -66,12 +65,11 @@ const getCurrentUser = () => {
     } catch { return null; }
 };
 
-// ===== Helper: konversi apa pun ke dd/mm/yyyy =====
 const pad2 = (n) => String(n).padStart(2, '0');
 const toDMY = (value) => {
     if (value === null || value === undefined || value === '') return '';
     const isSerial = (typeof value === 'number') ||
-        (typeof value === 'string' && /^\d{5}(\.\d+)?$/.test(value.trim()));
+        (typeof value === 'string' && /^\d{5}(.\d+)?$/.test(value.trim()));
     if (isSerial) {
         const serial = Number(value);
         if (!isNaN(serial) && serial >= 25569 && serial < 60000) {
@@ -80,7 +78,8 @@ const toDMY = (value) => {
             if (!isNaN(d)) return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
         }
     }
-    if (typeof value === 'string' && /^\d{2}\/\d{2}\/\d{4}$/.test(value.trim())) return value.trim();
+    // ✅ BENAR (slash di-escape dengan \)
+if (typeof value === 'string' && /^\d{2}\/\d{2}\/\d{4}$/.test(value.trim())) return value.trim();
     if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value.trim())) {
         const [y, m, d] = value.trim().split('T')[0].split('-');
         return `${d}/${m}/${y}`;
@@ -115,10 +114,23 @@ const SortIcon = () => (
     </Box>
 );
 
+// ===== Sort Arrow Component =====
+const SortArrow = ({ columnKey, sortConfig }) => {
+    if (sortConfig.key !== columnKey) return <SortIcon />;
+    return sortConfig.direction === 'desc' ? (
+        <Box component="svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ marginLeft: 4, display: 'inline-block', verticalAlign: 'middle' }}>
+            <path d="m7 15 5 5 5-5" />
+        </Box>
+    ) : (
+        <Box component="svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ marginLeft: 4, display: 'inline-block', verticalAlign: 'middle' }}>
+            <path d="m7 9 5-5 5 5" />
+        </Box>
+    );
+};
+
 export default function POManagement() {
     const currentUser = useMemo(() => getCurrentUser(), []);
     const isViewer = currentUser?.role === 'Viewer';
-
     const [poData, setPoData] = useState([]);
     const [poKirimData, setPoKirimData] = useState([]);
     const [daftarPersonil, setDaftarPersonil] = useState([]);
@@ -134,10 +146,14 @@ export default function POManagement() {
     const [selectedPO, setSelectedPO] = useState(null);
     const [imagePreview, setImagePreview] = useState(null);
     const [page, setPage] = useState(1);
-    const [filterOpen, setFilterOpen] = useState(false); // ===== DEFAULT CLOSED =====
-    const [filterCategory, setFilterCategory] = useState('outlet'); // ===== TAB AKTIF =====
+    const [filterOpen, setFilterOpen] = useState(false);
+    const [filterCategory, setFilterCategory] = useState('outlet');
     const [filterDraft, setFilterDraft] = useState({ ...EMPTY_FILTER });
     const [activeFilter, setActiveFilter] = useState({ ...EMPTY_FILTER });
+
+    // ===== SORTING STATE =====
+    const [sortConfig, setSortConfig] = useState({ key: 'tanggalPembuatanPO', direction: 'desc' });
+
     const [visibleKeys, setVisibleKeys] = useState(() => {
         try {
             const saved = localStorage.getItem(STORAGE_KEY);
@@ -148,26 +164,22 @@ export default function POManagement() {
     const [columnAnchor, setColumnAnchor] = useState(null);
     const [columnSearch, setColumnSearch] = useState('');
     const columnOpen = Boolean(columnAnchor);
-
     const [addDialogOpen, setAddDialogOpen] = useState(false);
     const [addLoading, setAddLoading] = useState(false);
     const [addForm, setAddForm] = useState(EMPTY_FORM);
     const [addError, setAddError] = useState('');
     const [addTotals, setAddTotals] = useState({ totalUHT: 0, totalBotolCair: 0, totalYogurt: 0, totalQty: 0 });
-
     const [editDialogOpen, setEditDialogOpen] = useState(false);
     const [editLoading, setEditLoading] = useState(false);
     const [editForm, setEditForm] = useState(EMPTY_FORM);
     const [editId, setEditId] = useState('');
     const [editError, setEditError] = useState('');
     const [editTotals, setEditTotals] = useState({ totalUHT: 0, totalBotolCair: 0, totalYogurt: 0, totalQty: 0 });
-
     const [confirmExportOpen, setConfirmExportOpen] = useState(false);
     const [confirmExportInfo, setConfirmExportInfo] = useState({ count: 0, isFiltered: false });
     const [exportLoading, setExportLoading] = useState(false);
     const [exportProgress, setExportProgress] = useState(0);
     const [exportDone, setExportDone] = useState(false);
-
     const [filterAppliedDialog, setFilterAppliedDialog] = useState(false);
     const [filterAppliedInfo, setFilterAppliedInfo] = useState({ count: 0, filters: [] });
 
@@ -178,7 +190,6 @@ export default function POManagement() {
     const selectAllColumns = () => setVisibleKeys([...ALL_PO_KEYS]);
     const clearAllColumns = () => setVisibleKeys([]);
     const closeColumnPopover = () => { setColumnAnchor(null); setColumnSearch(''); };
-
     const filteredColumnList = useMemo(() => {
         if (!columnSearch) return PO_COLUMNS;
         const q = columnSearch.toLowerCase();
@@ -217,28 +228,33 @@ export default function POManagement() {
     }, [poKirimData]);
 
     const handleFilterChange = useCallback((field, value) => { setFilterDraft(prev => ({ ...prev, [field]: value })); }, []);
-
     const handleApplyFilter = useCallback(() => {
         const finalFilter = { ...filterDraft };
         if (finalFilter.tanggalDari) { const d = parseInputDate(finalFilter.tanggalDari); if (d) finalFilter.tanggalDari = formatTanggal(d); }
         if (finalFilter.tanggalSampai) { const d = parseInputDate(finalFilter.tanggalSampai); if (d) finalFilter.tanggalSampai = formatTanggal(d); }
         setActiveFilter(finalFilter); setPage(1);
-
         const activeFilters = Object.entries(finalFilter).filter(([_, v]) => v !== '' && v !== null && v !== undefined);
         const labelMap = { namaKantin: 'Kantin', namaSekolah: 'Sekolah', area: 'Area', namaPersonil: 'Personil', userid: 'User ID', role: 'Role', nomorPO: 'No. PO', bulan: 'Bulan', tahun: 'Tahun', tanggalDari: 'Dari', tanggalSampai: 'Sampai', status: 'Status' };
         const filterList = activeFilters.map(([k, v]) => `${labelMap[k] || k}: ${v}`);
         setFilterAppliedInfo({ count: activeFilters.length, filters: filterList });
         setFilterAppliedDialog(true);
     }, [filterDraft]);
-
     const handleResetFilter = useCallback(() => {
         setFilterDraft({ ...EMPTY_FILTER }); setActiveFilter({ ...EMPTY_FILTER }); setPage(1);
         toast('🔄 Filter direset', { icon: '🔄' });
     }, []);
 
-    const activeFilterCount = useMemo(() => Object.values(activeFilter).filter(v => v !== '' && v !== null && v !== undefined).length, [activeFilter]);
+    // ===== SORTING HANDLER =====
+    const handleSort = (key) => {
+        setSortConfig(prev => {
+            if (prev.key === key) {
+                return { key, direction: prev.direction === 'asc' ? 'desc' : 'asc' };
+            }
+            return { key, direction: 'desc' };
+        });
+    };
 
-    // ===== HITUNG FILTER AKTIF PER KATEGORI (untuk badge tab) =====
+    const activeFilterCount = useMemo(() => Object.values(activeFilter).filter(v => v !== '' && v !== null && v !== undefined).length, [activeFilter]);
     const categoryFilterCount = useMemo(() => {
         const counts = {};
         FILTER_CATEGORIES.forEach(cat => {
@@ -268,8 +284,22 @@ export default function POManagement() {
         });
     }, [poData, activeFilter, poKirimMap]);
 
-    const totalPages = Math.ceil(filteredPO.length / ROWS_PER_PAGE) || 1;
-    const paginatedPO = filteredPO.slice((page - 1) * ROWS_PER_PAGE, page * ROWS_PER_PAGE);
+    // ===== SORTED DATA =====
+    const sortedPO = useMemo(() => {
+        const sorted = [...filteredPO];
+        const { key, direction } = sortConfig;
+        sorted.sort((a, b) => {
+            const dateA = parseTanggal(a[key]);
+            const dateB = parseTanggal(b[key]);
+            const valA = dateA ? dateA.getTime() : 0;
+            const valB = dateB ? dateB.getTime() : 0;
+            return direction === 'asc' ? valA - valB : valB - valA;
+        });
+        return sorted;
+    }, [filteredPO, sortConfig]);
+
+    const totalPages = Math.ceil(sortedPO.length / ROWS_PER_PAGE) || 1;
+    const paginatedPO = sortedPO.slice((page - 1) * ROWS_PER_PAGE, page * ROWS_PER_PAGE);
 
     const stats = useMemo(() => {
         const total = filteredPO.length;
@@ -279,7 +309,6 @@ export default function POManagement() {
         return { total, totalQty, sudahKirim, belumKirim };
     }, [filteredPO, poKirimMap]);
 
-    // ===== HANDLER: Auto-fill User ID =====
     const handleUserIdChange = (userId, formType = 'add') => {
         const personil = daftarPersonil.find(p => p.userid === userId || p.uid === userId || p.id === userId);
         if (formType === 'add') {
@@ -428,7 +457,6 @@ export default function POManagement() {
         }
     };
 
-    // ===== EXPORT: mengikuti filter + TOTAL + dd/mm/yyyy =====
     const triggerExport = () => {
         const dataToExport = filteredPO;
         if (dataToExport.length === 0) { toast.error('Tidak ada data untuk di-export.'); return; }
@@ -441,13 +469,11 @@ export default function POManagement() {
         setExportLoading(true); setExportProgress(0); setExportDone(false);
         try {
             for (let i = 0; i <= 50; i++) { await new Promise(r => setTimeout(r, 8)); setExportProgress(i); }
-
             const dataToExport = filteredPO;
             const headers = [
                 ...PO_COLUMNS.map(c => c.excel),
                 'TOTAL UHT', 'TOTAL BOTOL CAIR', 'TOTAL YOGURT', 'TOTAL QTY'
             ];
-
             const rows = dataToExport.map(p => {
                 const row = PO_COLUMNS.map(col => {
                     const value = p[col.key];
@@ -461,11 +487,8 @@ export default function POManagement() {
                 const tQty = Number(p.totalQty) || (tUHT + tBotol + tYogurt);
                 return [...row, tUHT, tBotol, tYogurt, tQty];
             });
-
             const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
             ws['!cols'] = headers.map(h => ({ wch: Math.max(14, String(h).length + 2) }));
-
-            // Force number type untuk kolom qty + total
             const qtyKeys = PO_COLUMNS.map(c => c.type);
             for (let r = 1; r <= rows.length; r++) {
                 for (let c = 0; c < headers.length; c++) {
@@ -477,12 +500,10 @@ export default function POManagement() {
                     }
                 }
             }
-
             const wb = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(wb, ws, 'Data PO');
             const filterSuffix = activeFilterCount > 0 ? '_Filtered' : '';
             saveAs(new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/octet-stream' }), `Data_PO${filterSuffix}_${new Date().toISOString().split('T')[0]}.xlsx`);
-
             for (let i = 50; i <= 100; i++) { await new Promise(r => setTimeout(r, 8)); setExportProgress(i); }
             setExportDone(true);
             toast.success(`✅ Berhasil export ${dataToExport.length} data PO!${activeFilterCount > 0 ? ' (sesuai filter)' : ''}`);
@@ -527,7 +548,6 @@ export default function POManagement() {
     const fieldStyle = { '& .MuiInputBase-root': { fontSize: '0.82rem', borderRadius: 999, bgcolor: 'background.paper' } };
     const formFieldStyle = { '& .MuiInputBase-root': { fontSize: '0.82rem', borderRadius: 2 } };
 
-    // ===== FIELD FILTER DENGAN ICON =====
     const renderFilterField = (fieldKey) => {
         const commonSx = { '& .MuiInputBase-root': { fontSize: '0.82rem', borderRadius: 999, bgcolor: 'background.paper' } };
         switch (fieldKey) {
@@ -560,7 +580,6 @@ export default function POManagement() {
         }
     };
 
-    // ===== RENDER FORM SECTION (Add & Edit) =====
     const renderFormSection = (form, onFormChange, onUserIdChange, totals, onFotoUpload, error, loading, onSave, onCancel, title, personilList) => (
         <>
             <DialogTitle sx={{ bgcolor: '#10b981', color: 'white', fontWeight: 700, display: 'flex', justifyContent: 'space-between', alignItems: 'center', py: 1.5 }}>
@@ -644,7 +663,6 @@ export default function POManagement() {
 
     return (
         <Box sx={{ width: '100%', maxWidth: '100%', position: 'relative' }}>
-            {/* OVERLAY ANIMASI EXPORT */}
             {exportLoading && (
                 <Box sx={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, bgcolor: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(4px)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', animation: 'fadeIn 0.3s ease-in-out' }}>
                     <Paper sx={{ p: 4, borderRadius: 3, minWidth: 380, textAlign: 'center', boxShadow: '0 20px 60px rgba(0,0,0,0.3)', animation: 'popIn 0.4s cubic-bezier(0.68, -0.55, 0.265, 1.55)' }}>
@@ -677,7 +695,6 @@ export default function POManagement() {
                 </Box>
             )}
 
-            {/* POPUP KONFIRMASI EXPORT */}
             <Dialog open={confirmExportOpen} onClose={() => setConfirmExportOpen(false)} maxWidth="xs" fullWidth PaperProps={{ sx: { borderRadius: 3, overflow: 'hidden' } }}>
                 <Box sx={{ p: 3, textAlign: 'center' }}>
                     <Box sx={{ width: 70, height: 70, borderRadius: '50%', bgcolor: '#eff6ff', display: 'flex', alignItems: 'center', justifyContent: 'center', mx: 'auto', mb: 2 }}>
@@ -696,7 +713,6 @@ export default function POManagement() {
                 </Box>
             </Dialog>
 
-            {/* DIALOG FILTER DITERAPKAN */}
             <Dialog open={filterAppliedDialog} onClose={() => setFilterAppliedDialog(false)} maxWidth="sm" fullWidth>
                 <DialogTitle sx={{ bgcolor: '#10b981', color: 'white', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 1, py: 1.5 }}>
                     <Check size={22} /> Filter Berhasil Diterapkan
@@ -751,12 +767,10 @@ export default function POManagement() {
                     )}
                     <Button variant="outlined" size="small" startIcon={<Columns3 size={15} />} endIcon={<ChevronDown size={14} />} onClick={(e) => setColumnAnchor(e.currentTarget)} sx={{ borderColor: '#d1d5db', color: '#374151', borderRadius: 999, px: 2 }}>Kolom ({visibleKeys.length}/{PO_COLUMNS.length})</Button>
                 </Box>
-
                 <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mb: 1.5, alignItems: 'center' }}>
                     <PillButton icon={Filter} label="Filter" badge={activeFilterCount} color="primary" onClick={() => setFilterOpen(!filterOpen)} endIcon={filterOpen ? ChevronUp : ChevronDown} />
                     {activeFilterCount > 0 && (<Chip label={`${filteredPO.length} data ditemukan`} size="small" sx={{ height: 26, fontSize: '0.72rem', fontWeight: 600, borderRadius: 999, bgcolor: '#10b981', color: 'white' }} />)}
                 </Box>
-
                 {activeFilterCount > 0 && (
                     <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap', mb: 1.5 }}>
                         {Object.entries(activeFilter).map(([key, value]) => {
@@ -766,11 +780,8 @@ export default function POManagement() {
                         })}
                     </Box>
                 )}
-
-                {/* ===== FILTER PANEL (DEFAULT CLOSED) ===== */}
                 <Collapse in={filterOpen}>
                     <Box sx={{ pt: 2, borderTop: '1px solid', borderColor: 'divider', mt: 1 }}>
-                        {/* Category Tabs */}
                         <Box sx={{ display: 'flex', gap: 1, mb: 2, flexWrap: 'wrap' }}>
                             {FILTER_CATEGORIES.map((cat) => {
                                 const CatIcon = cat.icon;
@@ -801,8 +812,6 @@ export default function POManagement() {
                                 );
                             })}
                         </Box>
-
-                        {/* Fields per Category */}
                         <Grid container spacing={1.5}>
                             {FILTER_CATEGORIES.find(c => c.key === filterCategory).fields.map(fieldKey => (
                                 <Grid size={{ xs: 12, sm: 6, md: 3 }} key={fieldKey}>
@@ -810,8 +819,6 @@ export default function POManagement() {
                                 </Grid>
                             ))}
                         </Grid>
-
-                        {/* Action Buttons */}
                         <Box sx={{ display: 'flex', gap: 1, justifyContent: 'flex-end', pt: 2, borderTop: '1px solid', borderColor: 'divider', mt: 2 }}>
                             <Button variant="outlined" size="small" startIcon={<RotateCcw size={14} />} onClick={handleResetFilter} sx={{ borderColor: '#ef4444', color: '#ef4444', borderRadius: 999 }}>Reset</Button>
                             <Button variant="contained" size="small" startIcon={<Check size={14} />} onClick={handleApplyFilter} sx={{ bgcolor: '#3b82f6', '&:hover': { bgcolor: '#2563eb' }, borderRadius: 999, px: 2.5 }}>Terapkan Filter</Button>
@@ -851,7 +858,33 @@ export default function POManagement() {
                         <TableHead>
                             <TableRow>
                                 <TableCell sx={{ bgcolor: '#f9fafb', fontWeight: 600, fontSize: '0.78rem', color: '#374151', position: 'sticky', left: 0, zIndex: 4, minWidth: 50, textAlign: 'center' }}>No</TableCell>
-                                {visibleColumns.map((col) => (<TableCell key={col.key} sx={{ bgcolor: '#f9fafb', fontWeight: 600, fontSize: '0.78rem', color: '#374151', padding: '10px 14px', minWidth: colMinWidth(col), whiteSpace: 'normal', lineHeight: 1.3 }}><Tooltip title={col.excel} arrow placement="top"><span style={{ cursor: 'help' }}>{col.label}</span></Tooltip> <SortIcon /></TableCell>))}
+                                {visibleColumns.map((col) => {
+                                    const isSortable = col.key === 'tanggalPembuatanPO';
+                                    const isActive = sortConfig.key === col.key;
+                                    return (
+                                        <TableCell
+                                            key={col.key}
+                                            onClick={isSortable ? () => handleSort(col.key) : undefined}
+                                            sx={{
+                                                bgcolor: '#f9fafb',
+                                                fontWeight: 600,
+                                                fontSize: '0.78rem',
+                                                color: isActive ? '#3b82f6' : '#374151',
+                                                padding: '10px 14px',
+                                                minWidth: colMinWidth(col),
+                                                whiteSpace: 'normal',
+                                                lineHeight: 1.3,
+                                                cursor: isSortable ? 'pointer' : 'default',
+                                                '&:hover': isSortable ? { bgcolor: '#f1f5f9' } : {},
+                                            }}
+                                        >
+                                            <Tooltip title={col.excel} arrow placement="top">
+                                                <span style={{ cursor: isSortable ? 'pointer' : 'help' }}>{col.label}</span>
+                                            </Tooltip>
+                                            {isSortable ? <SortArrow columnKey={col.key} sortConfig={sortConfig} /> : <SortIcon />}
+                                        </TableCell>
+                                    );
+                                })}
                                 <TableCell sx={{ bgcolor: '#f9fafb', fontWeight: 600, fontSize: '0.78rem', color: '#374151', textAlign: 'center', position: 'sticky', right: 0, zIndex: 4, minWidth: 100 }}>Status</TableCell>
                                 <TableCell sx={{ bgcolor: '#f9fafb', fontWeight: 600, fontSize: '0.78rem', color: '#374151', textAlign: 'center', position: 'sticky', right: 0, zIndex: 4, minWidth: isViewer ? 60 : 120 }}>Aksi</TableCell>
                             </TableRow>
@@ -878,7 +911,7 @@ export default function POManagement() {
                     </Table>
                 </TableContainer>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', px: 2.5, py: 1.5, borderTop: '1px solid', borderColor: 'divider', flexWrap: 'wrap', gap: 1 }}>
-                    <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.78rem' }}>Menampilkan {filteredPO.length === 0 ? 0 : (page - 1) * ROWS_PER_PAGE + 1}-{Math.min(page * ROWS_PER_PAGE, filteredPO.length)} dari {filteredPO.length} data</Typography>
+                    <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.78rem' }}>Menampilkan {sortedPO.length === 0 ? 0 : (page - 1) * ROWS_PER_PAGE + 1}-{Math.min(page * ROWS_PER_PAGE, sortedPO.length)} dari {sortedPO.length} data</Typography>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                         <IconButton size="small" disabled={page === 1} onClick={() => setPage(p => Math.max(1, p - 1))}><ChevronLeft size={18} /></IconButton>
                         <Pagination count={totalPages} page={page} onChange={(e, v) => setPage(v)} size="small" color="primary" />
