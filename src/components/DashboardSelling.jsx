@@ -327,7 +327,7 @@ export const SellingKantinTable = ({ outletDetailAll }) => {
                 )}
 
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5, fontStyle: 'italic', fontSize: '0.72rem' }}>
-                    Catatan: Diurutkan berdasarkan Total PCS terbanyak. 🥇🥈🥉 = Top 3 selling. Konversi karton: UHT 40 PCS, Botol 24 PCS, Yogurt 24 PCS.
+                    
                 </Typography>
             </CardContent>
         </Card>
