@@ -3,7 +3,7 @@ import { Box, Typography, List, ListItemButton, ListItemIcon, ListItemText, Pape
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
     LayoutDashboard, ClipboardList, ShoppingCart, Target, Truck, Package,
-    CalendarDays, Users, GitMerge, Settings, Shield
+    CalendarDays, Users, GitMerge, Settings, Shield, Award 
 } from 'lucide-react';
 
 const ALL_MENU = [
@@ -14,6 +14,7 @@ const ALL_MENU = [
     { key: 'po-kirim', label: 'PO Kirim', icon: Truck },
     //{ key: 'po-terkirim', label: 'PO Terkirim', icon: Truck },
     { key: 'posm', label: 'POSM', icon: Package },
+    { key: 'reward-kantin', label: 'Reward Kantin', icon: Award },   // ← BARU    
     { key: 'absensi', label: 'Absensi', icon: CalendarDays },
     { key: 'personil', label: 'Manage Personil', icon: Users },
     //{ key: 'matching', label: 'Matching Detection', icon: GitMerge },
