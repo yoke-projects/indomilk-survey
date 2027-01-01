@@ -1,3 +1,4 @@
+// src/App.jsx
 import React, { useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { Box } from '@mui/material';
@@ -16,8 +17,9 @@ import UserManagement from './pages/UserManagement';
 import Header from './components/Header';
 import Sidebar from './components/Sidebar';
 import POKirim from './pages/POKirim';
+import RewardKantin from './pages/RewardKantin';
 
-
+// ===== PROTECTED ROUTE =====
 function ProtectedRoute({ children, user, allowedPages, currentPage }) {
     if (!user) return <Navigate to="/login" replace />;
     if (user.role !== 'Admin' && !allowedPages.includes(currentPage)) {
@@ -32,6 +34,7 @@ function ProtectedRoute({ children, user, allowedPages, currentPage }) {
     return children;
 }
 
+// ===== MAIN LAYOUT =====
 function MainLayout({ user, onLogout, children, currentPage }) {
     const location = useLocation();
     const isLoginPage = location.pathname === '/login';
@@ -64,6 +67,7 @@ function MainLayout({ user, onLogout, children, currentPage }) {
     );
 }
 
+// ===== APP =====
 export default function App() {
     const [user, setUser] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -97,7 +101,10 @@ export default function App() {
 
     return (
         <Routes>
+            {/* LOGIN */}
             <Route path="/login" element={!user ? <Login onLogin={handleLogin} /> : <Navigate to="/dashboard" replace />} />
+
+            {/* PROTECTED PAGES */}
             <Route path="/*" element={
                 user ? (
                     <MainLayout user={user} onLogout={handleLogout} currentPage={currentPage}>
@@ -114,6 +121,9 @@ export default function App() {
                             <Route path="/matching" element={<ProtectedRoute user={user} allowedPages={user.allowedPages || []} currentPage="matching"><MatchingDetection /></ProtectedRoute>} />
                             <Route path="/settings" element={<ProtectedRoute user={user} allowedPages={user.allowedPages || []} currentPage="settings"><Settings /></ProtectedRoute>} />
                             <Route path="/user-management" element={<ProtectedRoute user={user} allowedPages={user.allowedPages || []} currentPage="user-management"><UserManagement /></ProtectedRoute>} />
+
+                            {/* ===== FIX: Reward Kantin dibungkus ProtectedRoute ===== */}
+                            <Route path="/reward-kantin" element={<ProtectedRoute user={user} allowedPages={user.allowedPages || []} currentPage="reward-kantin"> <RewardKantin /></ProtectedRoute>} />
 
                             <Route path="*" element={<Navigate to="/dashboard" replace />} />
                         </Routes>
