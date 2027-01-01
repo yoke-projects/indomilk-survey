@@ -25,6 +25,7 @@ import {
     TopAreaChart, SLDistributionChart
 } from '../components/DashboardCharts';
 import { AreaSummaryTable, OutletDetailTable } from '../components/DashboardTables';
+import { SellingKantinTable } from '../components/DashboardSelling';   // ← TAMBAH INI
 import { PosmSection } from '../components/DashboardPosm';
 
 // ===== HELPER: Cek Status POSM (WAJIB di atas komponen) =====
@@ -372,6 +373,9 @@ export default function Dashboard() {
                 kantinStatusFilter={kantinStatusFilter}
                 setKantinStatusFilter={setKantinStatusFilter}
             />
+
+            {/* TABEL SELLING KANTIN */}
+<SellingKantinTable outletDetailAll={outletDetailAll} />
 
             {/* BOTTOM CARDS */}
             <Grid container spacing={2} sx={{ mb: 3 }}>
