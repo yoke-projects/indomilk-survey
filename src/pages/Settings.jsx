@@ -6,20 +6,21 @@ import {
 } from '@mui/material';
 import {
     Trash2, Database, ShieldAlert, Check, X, AlertTriangle,
-    Users, ShoppingCart, BarChart3, RefreshCw, Package,Truck
+    Users, ShoppingCart, BarChart3, RefreshCw, Package, Truck,
+    Award   // ← BARU: import icon Award
 } from 'lucide-react';
 import { ref, onValue, remove } from 'firebase/database';
 import { db } from '../firebase';
 
 const DATABASE_NODES = [
-{
-    key: 'po_kirim_data',
-    label: 'Data PO Kirim',
-    description: 'Data pengiriman actual + Service Level + Kompensasi',
-    icon: Truck,
-    color: '#8b5cf6',
-    warning: 'Semua data pengiriman, service level, dan kompensasi akan hilang',
-},
+    {
+        key: 'po_kirim_data',
+        label: 'Data PO Kirim',
+        description: 'Data pengiriman actual + Service Level + Kompensasi',
+        icon: Truck,
+        color: '#8b5cf6',
+        warning: 'Semua data pengiriman, service level, dan kompensasi akan hilang',
+    },
     {
         key: 'data_personil',
         label: 'Data Personil',
@@ -51,6 +52,15 @@ const DATABASE_NODES = [
         icon: Package,
         color: '#8b5cf6',
         warning: 'Semua data POSM termasuk foto dokumentasi akan hilang',
+    },
+    // ===== BARU: Data Reward Kantin =====
+    {
+        key: 'reward_data',
+        label: 'Data Reward Kantin',
+        description: 'Data reward kantin per batch (Grade, Voucher, Emas, Periode)',
+        icon: Award,
+        color: '#7c3aed',
+        warning: 'Semua data reward kantin (PLATINUM/GOLD/SILVER/BRONZE/STARTER) akan hilang permanen',
     },
 ];
 
