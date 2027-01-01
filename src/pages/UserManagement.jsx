@@ -17,6 +17,7 @@ const ALL_PAGES = [
     { key: 'tertarik-po', label: 'Tertarik & PO', icon: '🎯' },
     { key: 'po-kirim', label: 'PO Terkirim', icon: '🚚' },
     { key: 'posm', label: 'POSM', icon: '📦' },
+    { key: 'reward-kantin', label: 'Reward Kantin', icon: '🏆' },  // ← BARU
     { key: 'absensi', label: 'Absensi', icon: '📅' },
     { key: 'personil', label: 'Manage Personil', icon: '👥' },
     { key: 'matching', label: 'Matching Detection', icon: '🔍' },
