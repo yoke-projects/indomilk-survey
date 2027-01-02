@@ -1,10 +1,10 @@
-﻿// src/components/DashboardSelling.jsx
+// src/components/DashboardSelling.jsx
 import React, { useMemo, useState } from 'react';
 import {
     Box, Button, Card, CardContent, Chip, Stack, Tab, Tabs,
     Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography
 } from '@mui/material';
-import { Store, MapPin, Download, Trophy, EyeOff } from 'lucide-react';
+import { Store, MapPin, Download, Trophy } from 'lucide-react';
 import * as XLSX from 'xlsx-js-style';
 import { saveAs } from 'file-saver';
 import toast from 'react-hot-toast';
@@ -36,27 +36,30 @@ const DownloadButton = ({ onClick, disabled }) => (
 );
 
 // ===== HITUNG DATA SELLING =====
-const buildSellingKantin = (outletDetailAll, hideZero) => {
-    const rows = outletDetailAll.map((o) => {
-        const uht = o.terkirim?.uht || 0;
-        const botol = o.terkirim?.botol || 0;
-        const yogurt = o.terkirim?.yogurt || 0;
-        const totalPcs = o.terkirimTotal || (uht + botol + yogurt);
-        const uhtKrt = toCartons(uht, 'uht');
-        const botolKrt = toCartons(botol, 'botol');
-        const yogurtKrt = toCartons(yogurt, 'yogurt');
-        const totalKrt = uhtKrt + botolKrt + yogurtKrt;
-        return {
-            area: o.area,
-            namaSekolah: o.namaSekolah,
-            namaKantin: o.namaKantin,
-            kategori: o.kategori || '-',
-            uht, botol, yogurt, totalPcs,
-            uhtKrt, botolKrt, yogurtKrt, totalKrt,
-        };
-    });
-    const filtered = hideZero ? rows.filter(r => r.totalPcs > 0) : rows;
-    return filtered.sort((a, b) => b.totalPcs - a.totalPcs);
+// ===== FIX: Selalu filter kantin yang punya data terkirim (totalPcs > 0) =====
+const buildSellingKantin = (outletDetailAll) => {
+    const rows = outletDetailAll
+        .map((o) => {
+            const uht = o.terkirim?.uht || 0;
+            const botol = o.terkirim?.botol || 0;
+            const yogurt = o.terkirim?.yogurt || 0;
+            const totalPcs = o.terkirimTotal || (uht + botol + yogurt);
+            const uhtKrt = toCartons(uht, 'uht');
+            const botolKrt = toCartons(botol, 'botol');
+            const yogurtKrt = toCartons(yogurt, 'yogurt');
+            const totalKrt = uhtKrt + botolKrt + yogurtKrt;
+            return {
+                area: o.area,
+                namaSekolah: o.namaSekolah,
+                namaKantin: o.namaKantin,
+                kategori: o.kategori || '-',
+                uht, botol, yogurt, totalPcs,
+                uhtKrt, botolKrt, yogurtKrt, totalKrt,
+            };
+        })
+        .filter(r => r.totalPcs > 0)   // ← FIX: Hanya kantin yang ada terkirim
+        .sort((a, b) => b.totalPcs - a.totalPcs);
+    return rows;
 };
 
 const buildSellingArea = (sellingKantin) => {
@@ -143,14 +146,14 @@ const TotalPcsCell = ({ value, rank }) => {
 // ===== COMPONENT UTAMA =====
 export const SellingKantinTable = ({ outletDetailAll }) => {
     const [view, setView] = useState(0); // 0 = kantin, 1 = area
-    const [hideZero, setHideZero] = useState(false);
 
-    const sellingKantin = useMemo(() => buildSellingKantin(outletDetailAll, hideZero), [outletDetailAll, hideZero]);
+    // ===== FIX: Hapus state hideZero, selalu tampilkan kantin dengan terkirim > 0 =====
+    const sellingKantin = useMemo(() => buildSellingKantin(outletDetailAll), [outletDetailAll]);
     const sellingArea = useMemo(() => buildSellingArea(sellingKantin), [sellingKantin]);
 
     const totalPcs = sellingKantin.reduce((s, r) => s + r.totalPcs, 0);
     const totalKrt = sellingKantin.reduce((s, r) => s + r.totalKrt, 0);
-    const kantinKirim = sellingKantin.filter(r => r.totalPcs > 0).length;
+    const kantinKirim = sellingKantin.length;
 
     const commonTableSx = {
         minWidth: view === 0 ? 1500 : 1250,
@@ -176,13 +179,7 @@ export const SellingKantinTable = ({ outletDetailAll }) => {
                         </Typography>
                     </Box>
                     <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 0.5, alignItems: 'center' }}>
-                        <Chip
-                            size="small"
-                            icon={<EyeOff size={13} />}
-                            label={hideZero ? 'Menyembunyikan 0 kirim' : 'Tampilkan semua kantin'}
-                            onClick={() => setHideZero(v => !v)}
-                            sx={{ fontWeight: 600, cursor: 'pointer', bgcolor: hideZero ? '#fffbeb' : '#f1f5f9', color: hideZero ? '#92400e' : '#475569', border: `1px solid ${hideZero ? '#fde68a' : '#e2e8f0'}` }}
-                        />
+                        {/* ===== FIX: Hapus chip toggle hideZero ===== */}
                         <DownloadButton
                             onClick={() => view === 0 ? downloadSellingKantin(sellingKantin) : downloadSellingArea(sellingArea)}
                             disabled={sellingKantin.length === 0}
@@ -225,7 +222,7 @@ export const SellingKantinTable = ({ outletDetailAll }) => {
                                 {sellingKantin.length > 0 ? sellingKantin.map((r, idx) => {
                                     const katStyle = getKategoriStyle(r.kategori);
                                     return (
-                                        <TableRow key={`${r.area}-${r.namaSekolah}-${r.namaKantin}`} hover sx={{ bgcolor: idx < 3 && r.totalPcs > 0 ? '#fffbeb' : 'transparent' }}>
+                                        <TableRow key={`${r.area}-${r.namaSekolah}-${r.namaKantin}`} hover sx={{ bgcolor: idx < 3 ? '#fffbeb' : 'transparent' }}>
                                             <TableCell><RankCell idx={idx} /></TableCell>
                                             <TableCell sx={{ fontWeight: 700, color: COLORS.primary }}>{r.area}</TableCell>
                                             <TableCell sx={{ fontWeight: 600, maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.namaSekolah}</TableCell>
@@ -244,7 +241,7 @@ export const SellingKantinTable = ({ outletDetailAll }) => {
                                         </TableRow>
                                     );
                                 }) : (
-                                    <TableRow><TableCell colSpan={13} align="center" sx={{ py: 4, color: '#94a3b8' }}>Tidak ada data selling untuk filter ini.</TableCell></TableRow>
+                                    <TableRow><TableCell colSpan={13} align="center" sx={{ py: 4, color: '#94a3b8' }}>Tidak ada kantin dengan data terkirim untuk filter ini.</TableCell></TableRow>
                                 )}
                                 {sellingKantin.length > 0 && (
                                     <TableRow sx={{ '& td': { fontWeight: 800, bgcolor: '#f1f5f9', borderTop: '2px solid #cbd5e1', fontSize: 12 } }}>
@@ -326,9 +323,7 @@ export const SellingKantinTable = ({ outletDetailAll }) => {
                     </TableContainer>
                 )}
 
-                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5, fontStyle: 'italic', fontSize: '0.72rem' }}>
-                    
-                </Typography>
+                
             </CardContent>
         </Card>
     );
